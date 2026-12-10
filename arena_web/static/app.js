@@ -198,14 +198,14 @@ const btn = (label, action, extra = "", primary = false) =>
   `<button class="button ${primary ? "primary" : ""}" data-action="${action}" ${extra}>${label}</button>`;
 const head = (title, description, actions = "") =>
   `<div class="page-head"><div><h1>${e(title)}</h1><p>${e(description)}</p></div><div class="actions">${actions}</div></div>`;
-const metric = (label, value, hint = "", icon = "◈") =>
-  `<div class="metric"><span class="metric-icon">${icon}</span><span class="label">${e(label)}</span><strong class="value">${e(value)}</strong><span class="hint">${e(hint)}</span></div>`;
+const metric = (label, value, hint = "") =>
+  `<div class="metric"><span class="label">${e(label)}</span><strong class="value">${e(value)}</strong><span class="hint">${e(hint)}</span></div>`;
 const notice = (content, kind = "") =>
   `<div class="notice ${kind}">${content}</div>`;
 const empty = (title, description, action = "") =>
   `<div class="empty"><h2>${e(title)}</h2><p>${e(description)}</p>${action}</div>`;
 const table = (headers, rows) =>
-  `<div class="table-scroll"><table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  `<div class="table-scroll"><table><thead><tr>${headers.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 const FIELD_HELP = {
   name: "Name shown in competition lists and exported reports.",
   id: "Local participant identifier. Previous competitions keep their saved participant configuration.",
@@ -815,7 +815,7 @@ function recentRuns(runs) {
   return runs.length ? `<div class="recent-runs">${runs.map(r=>{
     const job=S.boot.jobs.find(j=>j.run===r.id);
     const state=job?.status || (r.error ? "failed" : r.complete ? "completed" : "incomplete");
-    return `<article class="recent-run"><div class="run-mark ${["running","stopping"].includes(state) ? "is-active" : ""}" aria-hidden="true">${["running","stopping"].includes(state) ? "◉" : "⚑"}</div><div class="recent-run-name"><button class="card-title" data-action="open-run" data-run="${e(r.id)}">${e(r.name)}</button><small>${e(r.id)} · ${date(r.created_at)}</small></div>${status(state)}<div class="recent-run-stat"><strong>${fmt(completed(r.report))}</strong><small>fights</small></div><button class="icon-button" data-action="open-run" data-run="${e(r.id)}" aria-label="Open ${e(r.name)}">→</button></article>`;
+    return `<article class="recent-run"><div class="run-mark ${["running","stopping"].includes(state) ? "is-active" : ""}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3h8v5a4 4 0 0 1-8 0V3ZM8 5H4v2a5 5 0 0 0 5 5M16 5h4v2a5 5 0 0 1-5 5M12 12v6M7 21h10M9 18h6v3H9z"/></svg></div><div class="recent-run-name"><button class="card-title" data-action="open-run" data-run="${e(r.id)}">${e(r.name)}</button><small>${e(r.id)} · ${date(r.created_at)}</small></div>${status(state)}<div class="recent-run-stat"><strong>${fmt(completed(r.report))}</strong><small>fights</small></div><button class="icon-button" data-action="open-run" data-run="${e(r.id)}" aria-label="Open ${e(r.name)}">→</button></article>`;
   }).join("")}</div>` : empty("Your first competition", "Add participants, choose a scenario, then launch a run.", btn("Create competition","new-competition","",true));
 }
 function dashboard() {
@@ -828,13 +828,7 @@ function dashboard() {
       "Your experiments at a glance.",
       btn("＋ New competition", "new-competition", "", true),
     ) +
-    `<div class="metrics">${metric("Competitions", fmt(runs.length), `${activeJobs().length} running`, "⚑")}${metric("Configured participants", fmt(S.boot.participants.length), "Reusable profiles", "♧")}${metric("Completed matches", fmt(runs.reduce((n, r) => n + completed(r.report), 0)), "All evaluation stages", "⚔")}${metric("Estimated API cost", money(known.reduce((n, r) => n + Number(r.report.cost_usd), 0)), unknown ? `${unknown} costs still unknown` : "Configured token prices", "↗")}</div>` +
-    (!S.boot.engine.ready
-      ? notice(
-          `The engine is not ready. Existing results are still readable. Run <code>python scripts/bootstrap.py</code> after installing JDK 25. ${e(S.boot.engine.error)}`,
-          "warn",
-        )
-      : "") +
+    `<div class="metrics">${metric("Competitions", fmt(runs.length), `${activeJobs().filter(j=>runs.some(r=>r.id===j.run)).length} running`)}${metric("Configured participants", fmt(S.boot.participants.length), "Reusable profiles")}${metric("Completed matches", fmt(runs.reduce((n, r) => n + completed(r.report), 0)), "All evaluation stages")}${metric("Estimated API cost", money(known.reduce((n, r) => n + Number(r.report.cost_usd), 0)), unknown ? `${unknown} costs still unknown` : "Configured token prices")}</div>` +
     `<section class="panel flush"><div class="panel-head"><div><h2>Recent competitions</h2><p>Latest activity across your workspace.</p></div>${btn("View all", "go", 'data-view="competitions"')}</div>${recentRuns([...runs].sort((a,b)=>Number(activeJobs().some(j=>j.run===b.id))-Number(activeJobs().some(j=>j.run===a.id))).slice(0,6))}</section>` +
     `<div class="workspace-shortcuts"><div><strong>Try a local run</strong><span>Built-in scripts, real engine, no API calls.</span></div>${btn("Configure demo", "new-demo")}<a href="#view=help">Scoring & setup guide →</a></div>`
   );
@@ -989,9 +983,9 @@ function participantCards(term = "") {
   const profiles = participantProfiles(term);
   return profiles.length ? profiles.map(({spec:m,key_configured,key_optional}) => `<article class="profile-card">
     <div class="profile-card-top"><span class="provider-mark provider-${e(m.provider)}" aria-hidden="true">${e((PROVIDER_NAMES[m.provider] || m.provider)[0])}</span>${badge(m.profile === "saved-strategy" ? "Saved strategy" : PROVIDER_NAMES[m.provider] || m.provider)}<span class="spacer"></span><button class="icon-button" data-action="delete-participant" data-id="${e(m.id)}" title="Remove profile" aria-label="Remove ${e(m.id)}">×</button></div>
-    <h2><button class="card-title" data-action="edit-participant" data-id="${e(m.id)}">${e(participantName(m.id))}</button></h2><p class="profile-model mono">${savedParticipantName(m.id)?`${e(m.id)} · `:''}${e(m.model || m.profile)}</p><div class="participant-group-tags">${participantGroups(m.id).map(g=>badge(g.name)).join("")}</div>
+    <h2><button class="card-title" data-action="edit-participant" data-id="${e(m.id)}">${e(participantName(m.id))}</button></h2><p class="profile-model">${savedParticipantName(m.id)?`${e(m.id)} · `:''}${e(m.model || m.profile)}</p><div class="participant-group-tags">${participantGroups(m.id).map(g=>badge(g.name)).join("")}</div>
     <dl class="profile-facts">${m.model_size_billion ? `<div><dt>Model size</dt><dd>${fmt(m.model_size_billion,3)}B parameters</dd></div>` : ""}<div><dt>Reasoning</dt><dd>${m.provider === "mock" ? "Scripted" : e(reasoningLabel(m.parameters))}</dd></div><div><dt>Input / output · $ / 1M</dt><dd>${m.pricing ? `${e(m.pricing.input_per_million)} / ${e(m.pricing.output_per_million)}` : "No API cost"}</dd></div></dl>
-    <div class="profile-card-footer">${m.provider === "mock" ? badge("Ready", "green") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}${m.provider!=="mock"?btn("Test API","test-model",`data-id="${e(m.id)}"`):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}</div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
+    <div class="profile-card-footer"><div class="profile-status">${m.provider === "mock" ? badge("Ready", "green") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}</div>${m.provider!=="mock"?btn("Test API","test-model",`data-id="${e(m.id)}"`):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}</div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
 }
 const defaultKeyBinding = provider => ({
   openai: "ARENA_OPENAI_KEY", anthropic: "ARENA_ANTHROPIC_KEY",
@@ -1035,8 +1029,9 @@ async function providerModels(identifier) {
 }
 
 function participants() {
-  return head("Participants", "Reusable model profiles for your competitions.", btn("Groups","participant-groups") + btn("Providers & bulk add","providers") + btn("Chart colors","chart-colors") + btn("Add reference strategy","add-reference") + btn("＋ Add participant", "new-participant", "", true)) +
-    `<div class="collection-toolbar"><span id="participant-count" aria-live="polite">${participantProfiles().length} of ${S.boot.participants.length} profiles</span>${selectField("Filter by group","participant_group_filter",[["","All profiles"],["ungrouped","Ungrouped"],...S.boot.participant_groups.map(g=>[g.id,g.name])],S.participantGroup||"")}<input type="search" id="participant-search" placeholder="Search name, model or provider" aria-label="Search participants"></div><div class="profile-grid" id="participant-cards">${participantCards()}</div><details class="quiet-details"><summary>API keys and pricing</summary><p>Keys entered in the interface stay in server memory. Prices are entered in USD per million tokens. Existing competitions retain the settings saved at launch.</p></details>`;
+  return head("Participants", "Reusable model profiles for your competitions.", btn("＋ Add participant", "new-participant", "", true)) +
+    `<div class="participant-tools" role="group" aria-label="Manage participants"><div class="actions">${btn("Providers & bulk add","providers")}${btn("Add reference strategy","add-reference")}${btn("Groups","participant-groups")}</div>${btn("Chart colors","chart-colors")}</div>` +
+    `<div class="collection-toolbar"><input type="search" id="participant-search" placeholder="Search name, model or provider" aria-label="Search participants">${selectField("Filter by group","participant_group_filter",[["","All profiles"],["ungrouped","Ungrouped"],...S.boot.participant_groups.map(g=>[g.id,g.name])],S.participantGroup||"")}<span id="participant-count" aria-live="polite">${participantProfiles().length} of ${S.boot.participants.length} profiles</span></div><div class="profile-grid" id="participant-cards">${participantCards()}</div><details class="quiet-details"><summary>API keys and pricing</summary><p>Keys entered in the interface stay in server memory. Prices are entered in USD per million tokens. Existing competitions retain the settings saved at launch.</p></details>`;
 }
 function freshConfig() {
   const config = structuredClone(S.boot.default_config),
@@ -1246,7 +1241,7 @@ function competitions() {
     ) +
     `<section class="panel flush"><div class="panel-head"><div><h2>Saved configurations</h2><p>Editable until launch. Each run keeps its own copy.</p></div></div>${
       drafts.length
-        ? `<div class="draft-grid">${drafts.map(d=>`<article class="draft-card"><span class="eyebrow">Saved configuration</span><h3>${e(d.config.name)}</h3><p>${d.config.models.length} participants · ${d.config.replicates} repetitions · ${d.config.generations === null ? "Manual stop" : `${d.config.generations || 1} rounds`}</p><div class="draft-models">${d.config.models.map(m=>badge(m.id)).join("")}</div><div class="draft-card-actions">${btn("Edit", "edit-draft", `data-id="${e(d.id)}"`)}${btn("Launch", "launch", `data-id="${e(d.id)}"`, true)}<button class="icon-button" data-action="delete-draft" data-id="${e(d.id)}" aria-label="Remove ${e(d.config.name)}" title="Remove configuration">×</button></div></article>`).join("")}</div>`
+        ? `<div class="draft-grid">${drafts.map(d=>`<article class="draft-card"><h3>${e(d.config.name)}</h3><p>${d.config.models.length} participants · ${d.config.replicates} repetitions · ${d.config.generations === null ? "Manual stop" : `${d.config.generations || 1} rounds`}</p><div class="draft-models">${d.config.models.map(m=>badge(m.id)).join("")}</div><div class="draft-card-actions">${btn("Edit", "edit-draft", `data-id="${e(d.id)}"`)}${btn("Launch", "launch", `data-id="${e(d.id)}"`, true)}<button class="icon-button" data-action="delete-draft" data-id="${e(d.id)}" aria-label="Remove ${e(d.config.name)}" title="Remove configuration">×</button></div></article>`).join("")}</div>`
         : empty(
             "No saved configurations",
             "Use the demo settings or create a configuration.",
@@ -2963,7 +2958,7 @@ function overviewFilters(d,data) {
 
 function chartFullScreenButton() {return btn(document.fullscreenElement||$('.chart-expanded')?'Exit full screen':'Full screen','expand-chart');}
 function chartActions() {
-  return chartFullScreenButton()+btn('Export PNG','export-chart');
+  return `<div class="chart-actions">${chartFullScreenButton()}${btn('Export PNG','export-chart')}</div>`;
 }
 function competitionChartContext(detail, run) {
   const config=detail.metadata.config;
