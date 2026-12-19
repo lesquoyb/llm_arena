@@ -14,6 +14,13 @@ const python =
 const artifacts =
   process.env.ARENA_UI_ARTIFACTS || path.join(root, "runs", "ui-browser");
 // Builds and equipment sit in a collapsed roster disclosure that re-renders closed.
+async function openBenchmarkOptions(page) {
+  await page.locator('details.benchmark-options').first().waitFor({state:'attached'});
+  for(const id of ['editor-learning','editor-rules','editor-limits','editor-source','editor-schedule']) {
+    const details=page.locator('#'+id);
+    if(!await details.evaluate(node=>node.open))await details.locator(':scope > summary').click();
+  }
+}
 async function openRoster(page) {
   const roster = page.locator("details.roster-disclosure");
   if (!(await roster.evaluate((el) => el.open)))
@@ -403,10 +410,11 @@ async function main() {
       .waitFor();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page
-      .getByRole("link", { name: "Competitions", exact: false })
+      .getByRole("link", { name: "Benchmarks", exact: false })
       .click();
-    await page.getByRole("button", { name: "New competition" }).click();
-    await page.getByLabel("Competition name").fill("Configuration navigateur");
+    await page.getByRole("button", { name: "New benchmark" }).click();
+    await openBenchmarkOptions(page);
+    await page.getByLabel("Benchmark name").fill("Configuration navigateur");
     if (process.env.ARENA_UI_FOCUS === "improvement-tracks") {
       await page.locator('[name="generations"]').fill("3");
       const withFeedback = page.getByLabel("With feedback", { exact: true });
@@ -425,7 +433,7 @@ async function main() {
       console.log("Browser checks passed: independent improvement tracks.");
       return;
     }
-    await page.getByLabel("Repetitions per generated participant").fill("3");
+    await page.getByLabel("Repetitions per model").fill("3");
     await page.locator('[name="generations"]').fill("2");
     await page.getByLabel("Competition type").selectOption("evolutionary");
     await page.getByLabel("Replacements per model per round").fill("1");
@@ -443,7 +451,7 @@ async function main() {
       return;
     }
     await page.getByLabel("Competition type").selectOption("standard");
-    await page.getByLabel("Repetitions per generated participant").fill("2");
+    await page.getByLabel("Repetitions per model").fill("2");
     await page.locator('[name="generations"]').fill("4");
     await page
       .getByLabel("Round stopping rule", { exact: true })
@@ -830,7 +838,7 @@ async function main() {
       .click();
     await page.waitForFunction(() =>
       document
-        .querySelector("#toast.error")
+        .querySelector("#competition-error")
         ?.textContent.toLowerCase()
         .includes("capital"),
     );
@@ -895,9 +903,9 @@ async function main() {
     await page.getByLabel("Team setup").selectOption("fixed");
     assert(await page.locator("#fixed-roster").isVisible());
     assert((await page.locator(".help-tip").count()) > 10);
-    await page.locator(".help-tip").first().focus();
+    await page.locator(".help-tip:visible").first().focus();
     await page
-      .locator(".help-tip")
+      .locator(".help-tip:visible")
       .first()
       .locator(".help-bubble")
       .waitFor({ state: "visible" });
@@ -906,11 +914,11 @@ async function main() {
       .click();
     await page
       .getByRole("dialog")
-      .getByRole("heading", { name: "Competition settings", exact: true })
+      .getByRole("heading", { name: "Advanced benchmark settings", exact: true })
       .waitFor();
     await page.getByRole("button", { name: "Close", exact: true }).click();
     assert.equal(
-      await page.getByLabel("Competition name").inputValue(),
+      await page.getByLabel("Benchmark name").inputValue(),
       "Configuration navigateur",
     );
 
@@ -929,7 +937,7 @@ async function main() {
       .getByText("Conversations", { exact: true })
       .waitFor();
     assert((await page.locator("#plan-preview").innerText()).includes("4"));
-    await page.getByLabel("Repetitions per generated participant").fill("1");
+    await page.getByLabel("Repetitions per model").fill("1");
     await page.getByLabel("Maximum turns").fill("1");
     await page.locator('[name="include_mirrors"]').uncheck();
     await page.getByRole("button", { name: "Save configuration" }).click();
@@ -962,7 +970,7 @@ async function main() {
     );
     if (process.env.ARENA_UI_LIVE_ENGINE === "1") {
       await page
-        .getByRole("button", { name: "Start competition", exact: true })
+        .getByRole("button", { name: "Start benchmark", exact: true })
         .click();
       await page.waitForFunction(
         async () => {
@@ -1003,16 +1011,16 @@ async function main() {
     } else
       await page.getByRole("button", { name: "Close", exact: true }).click();
     await page
-      .getByRole("link", { name: "Competitions", exact: false })
+      .getByRole("link", { name: "Benchmarks", exact: false })
       .click();
-    await page.getByRole("button", { name: "New competition" }).click();
+    await page.getByRole("button", { name: "New benchmark" }).click();
+    await openBenchmarkOptions(page);
     await page
-      .getByLabel("Competition name")
+      .getByLabel("Benchmark name")
       .fill("Configuration API non lancée");
     await page.locator("[name=participant][value=mock-repair]").uncheck();
     await page.locator("[name=participant][value=mock-single]").uncheck();
     await page.locator("[name=participant][value=browser-api]").check();
-    await page.locator('[name="allow_paid_calls"]').check();
     await page.getByRole("button", { name: "Save configuration" }).click();
     await page
       .locator("article.draft-card")
@@ -1274,10 +1282,15 @@ async function main() {
         },
         [fights, completed],
       );
-    const competitionFilter = (name, value) =>
-      page
+    const competitionFilter = async (name, value) => {
+      if (['track', 'repetition'].includes(name)) {
+        const more = page.locator('#run-filter-more');
+        if (!(await more.evaluate(node => node.open))) await more.locator(':scope > summary').click();
+      }
+      await page
         .getByLabel("Competition " + name, { exact: true })
         .selectOption(value);
+    };
     await expectOverview(36);
     assert.equal(
       await page.evaluate(() => overviewData(S.detail).sessions.length),
@@ -1367,8 +1380,9 @@ async function main() {
     await page.getByRole("heading", { name: "Model ranking" }).waitFor();
     await page.goto(url + "/#view=run&run=one");
     await page.getByRole("heading", { name: "Model ranking" }).waitFor();
-    // Match category and matrix grouping; model and round filters are competition-wide.
-    assert.equal(await page.locator(".overview-filters select").count(), 2);
+    // Match category stays above charts; grouping belongs to the matrix.
+    assert.equal(await page.locator(".overview-filters select").count(), 1);
+    assert.equal(await page.locator('#results-confrontations [data-overview-filter=matrix]').count(), 1);
     assert.equal(await page.locator(".overview-details[open]").count(), 0);
     // Evolution defaults to grouped bars; the line chart is a display option.
     await page

@@ -33,6 +33,58 @@ async function main() {
       if (run === 'overview') await page.waitForFunction(() => document.querySelector('.overview-scope')?.textContent.includes('36 fights'));
     };
     await open();
+    assert.equal((await page.request.get(url + '/run.css')).status(), 200);
+    assert.equal(await page.locator('#run-chrome .tabs button').first().innerText(), 'Summary');
+    const chartColors = await page.locator('#results-ranking .overview-bar > span').evaluateAll(nodes => nodes.map(n => n.style.background));
+    const scores = await page.locator('#results-ranking .overview-ranking').innerText();
+    // These are display preferences: real chart identities and values stay fixed.
+    for (const palette of ['mineral', 'forest', 'graphite']) {
+      await page.locator('#run-chrome .action-menu > summary').click();
+      await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+      await page.locator(`[data-action="run-appearance"][data-palette="${palette}"]`).click();
+      assert.equal(await page.locator('body').getAttribute('data-run-palette'), palette);
+      assert.equal(await page.locator(`[data-action="run-appearance"][data-palette="${palette}"]`).getAttribute('aria-pressed'), 'true');
+      assert.deepEqual(await page.locator('#results-ranking .overview-bar > span').evaluateAll(nodes => nodes.map(n => n.style.background)), chartColors);
+      assert.equal(await page.locator('#results-ranking .overview-ranking').innerText(), scores);
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0,0); });
+      await page.setViewportSize({ width: 1440, height: 1800 });
+      await page.screenshot({ path: path.join(artifacts, `palette-${palette}.png`) });
+      const pairs = await page.evaluate(() => {
+        const body=getComputedStyle(document.body), heading=getComputedStyle(document.querySelector('.run-heading'));
+        const control=getComputedStyle(document.querySelector('#run-filters select'));
+        return [
+          ['body', body.color, body.backgroundColor],
+          ['muted', body.getPropertyValue('--muted'), body.backgroundColor],
+          ['header', heading.color, heading.backgroundColor],
+          ['header secondary', body.getPropertyValue('--run-band-muted'), heading.backgroundColor],
+          ['selection', body.getPropertyValue('--blue'), body.getPropertyValue('--blue-soft')],
+          ['action', '#fff', body.getPropertyValue('--blue')],
+          ['control border', control.borderTopColor, control.backgroundColor, 3],
+        ];
+      });
+      const luminance = value => {
+        const rgb=value.trim().startsWith('#') ? value.trim().slice(1).match(value.trim().length===4?/./g:/../g).map(v=>parseInt(v.length===1?v+v:v,16)) : value.match(/[\d.]+/g).slice(0,3).map(Number);
+        return rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+      };
+      for(const [label,fg,bg,minimum=4.5] of pairs) {
+        const a=luminance(fg),b=luminance(bg),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        assert(ratio>=minimum, `${palette} ${label} contrast: ${ratio.toFixed(2)}`);
+      }
+    }
+    await page.reload();
+    await page.locator('#results-ranking').waitFor();
+    assert.equal(await page.locator('body').getAttribute('data-run-palette'), 'graphite');
+    // Fine-grained filters remain shared in the URL, with their state visible while folded.
+    await page.locator('#run-filter-more > summary').click();
+    await page.getByLabel('Competition track', { exact: true }).selectOption('feedback');
+    await page.waitForFunction(() => runScope().track === 'feedback' && location.hash.includes('filter_track=feedback') && document.querySelector('#run-filter-more summary')?.textContent.toLowerCase().includes('feedback'));
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await page.waitForFunction(() => !runScope().track && document.querySelector('.overview-scope')?.textContent.includes('36 fights'));
+    await page.locator('#run-chrome .action-menu > summary').click();
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.locator('[data-action="run-appearance"][data-palette="mineral"]').click();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
     const stylesheet = await page.request.get(url + '/charts.css');
     assert.equal(stylesheet.status(), 200);
     assert(stylesheet.headers()['content-type'].includes('text/css'));

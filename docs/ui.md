@@ -35,13 +35,14 @@ settings; **Clone configuration** starts a new run with current code instead.
 ## Offline demo
 
 1. On **Overview**, click **Configure demo**.
-2. Keep the two mock participants and choose a competition name.
-3. Click **Calculate schedule**, then **Save configuration**.
-4. Under **Competitions**, click **Launch**, then **Start competition**.
+2. Keep the two mock participants and choose a benchmark name.
+3. Click **Review & launch** to inspect the schedule and selected participants.
+4. Click **Start benchmark**.
 5. Open the run to inspect conversations, source versions, matches and results.
 
 The complete demo plans 80 evaluation matches plus requested preparation matches.
-For a shorter test, select **Initial strategy only**, one repetition and one seed.
+For a shorter test, choose one round and one repetition; combat seeds are under
+**Advanced settings → Game rules & roster**.
 Matches can take several minutes.
 
 Mock participants use predefined scripts, not LLMs. Their diagnostics and Java
@@ -78,7 +79,30 @@ request and backend metadata. See [provider details](providers.md#catalogs-seeds
 A run keeps a copy of its participant settings. Editing a reusable profile does
 not change previous experiments.
 
-## Competition settings
+## Create and launch a benchmark
+
+Open **Benchmarks → New benchmark**, choose participants, then set the scenario,
+repetitions and rounds. **Add participant** creates a profile from this sheet and
+selects it without discarding the experiment settings. An API spending limit
+appears when an API or subscription participant is selected.
+
+**Review & launch** saves the configuration and opens a summary directly.
+Reviewing does not start a run. Return with **Back to settings** to make changes;
+reviewing again updates the same saved configuration. **Start benchmark** starts
+the experiment. API and subscription calls require an explicit confirmation of
+the displayed spending limit at this final step.
+
+Use **Save configuration** to keep an experiment for later instead. It appears
+under **Benchmarks → Saved configurations**, with **Edit** and **Launch** actions.
+Saving does not call models or start the engine.
+
+## Advanced benchmark settings
+
+Less frequent controls are grouped in collapsed sections: **Learning & execution**
+(tracks, population format, concurrency and metrics), **Game rules & roster**
+(seeds, stats and equipment), **Preparation limits**, **Saved team & import**, and
+**Workload details** (the full schedule preview). The section summaries show key
+active settings before opening them.
 
 Choose participants, repetitions, strategy rounds, seeds, team size,
 turn limits, entity stats, equipment and budgets. JSON import supports full
@@ -93,7 +117,7 @@ own previous submission, without creating
 more branches. Every participant finishes preparing before the round's tournament;
 all tournament and reference fights finish before the next round starts.
 
-Choose **Continue until I press Stop** for no round limit. Stop preserves completed
+Choose **Until manual stop** for no round limit. Stop preserves completed
 rounds, submissions and match records; Resume continues the same frozen study.
 The schedule is open-ended in this mode. A missing submission or failed evaluation
 pauses progression for recovery rather than silently excluding a participant from
@@ -258,9 +282,23 @@ Initial and without-feedback sessions cannot call these tools, even by guessing 
 
 The initial strategy produces two improvements: **Improved without feedback**
 and **Improved with feedback**. Only the latter receives match results. Both branches start from the same initial strategy code for Round 2. Later rounds continue their respective code track with a fresh conversation and an explicit round number. Only the feedback track receives a previous-round result summary. The server never grants past-fight access to the no-feedback track.
-The competition Summary uses one shared filter bar: **Round**, **Model** and **Matches** (Tournament or Reference tests). Filters apply to the ranking, evolution chart, matrix, usage and conversation details. The model filter selects the candidate; its opponents stay visible. Versions and repetitions are grouped by model.
+The competition Summary shares **Model** and **Round** filters with other views.
+**More filters** contains **Track** and **Repetition**. **Matches** above the charts
+chooses Tournament, Fixed baseline or Previous-round comparisons. The model filter
+selects the candidate; its opponents stay visible. **Grouping** in the matrix
+switches between models and individual strategy versions.
 
-The default view shows four indicators, a model ranking, evolution by version and a head-to-head matrix. Detailed metrics, conversations, accounting and methodology expand on demand. Numeric columns in detail tables can be sorted. Small matrices fit the available width; large matrices scroll within their own container. Full model names are available from abbreviated headers.
+The default view leads with model ranking, progression by round and the head-to-head
+matrix. Selection totals follow these comparisons. Resource analyses, detailed
+metrics, conversations, accounting and methodology expand on demand. Numeric
+columns in detail tables can be sorted. Small matrices fit the available width;
+large matrices scroll within their own container. Full model names are available
+from abbreviated headers.
+
+**More → Appearance** switches the benchmark page between **Ink & copper**,
+**Forest & chalk**, and **Graphite & iris**. This browser remembers the choice.
+Model identities and win/loss colors remain stable across palettes; use
+**More → Chart settings** to customize model colors separately.
 
 **Competition type → Evolutionary population** is a separate format. Start
 with at least three repetitions per generating model. After each round, rank
@@ -811,7 +849,7 @@ rewritten. Frozen strategy exports preserve size in their origin metadata.
 
 ### Create directly from a workspace
 
-Use **New competition** in the workspace header (or on its card) to create a
+Use **New benchmark** in the workspace header (or on its card) to create a
 configuration assigned to that workspace. Saved configurations appear under
 **Ready to launch** in the workspace, with Edit and Launch actions.
 **Add existing competitions** only organizes competitions/configurations you
@@ -819,7 +857,7 @@ already have.
 
 The competition editor keeps the model list in a compact scrollable panel with
 search and **Selected only**. Filtering does not deselect hidden profiles. The
-bottom bar shows the selected count and keeps **Save configuration** accessible
+bottom bar shows the selected count and keeps **Review & launch** accessible
 while editing, including on smaller screens. Saving still makes no model calls.
 
 ## Parallel preparation

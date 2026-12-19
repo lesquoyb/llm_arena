@@ -27,6 +27,8 @@ jobs:
         run: node scripts/test-ui.cjs
       - name: Check chart exploration, responsiveness and exports
         run: node scripts/test-charts.cjs
+      - name: Check benchmark creation and launch confirmation
+        run: node scripts/test-benchmark-flow.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -34,4 +36,5 @@ jobs:
           path: |
             runs/ui-browser/
             runs/chart-browser/
+            runs/benchmark-browser/
           if-no-files-found: warn

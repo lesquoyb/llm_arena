@@ -427,7 +427,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path.startswith("/api/"):
                 self.json_response(200, app.get(parsed.path, query))
             else:
-                names = {"/": "index.html", "/app.js": "app.js", "/live-dom.js":"live-dom.js", "/repetition-stats.js":"repetition-stats.js", "/repetition-chart.js":"repetition-chart.js", "/fight-charts.js":"fight-charts.js", "/chart-export.js":"chart-export.js", "/style.css": "style.css", "/workspace.css": "workspace.css", "/charts.css": "charts.css", "/favicon.png": "favicon.png"}
+                names = {"/": "index.html", "/app.js": "app.js", "/live-dom.js":"live-dom.js", "/repetition-stats.js":"repetition-stats.js", "/repetition-chart.js":"repetition-chart.js", "/fight-charts.js":"fight-charts.js", "/chart-export.js":"chart-export.js", "/style.css": "style.css", "/workspace.css": "workspace.css", "/charts.css": "charts.css", "/benchmark.css": "benchmark.css", "/run.css": "run.css", "/favicon.png": "favicon.png"}
                 if parsed.path not in names:
                     self.json_response(404, {"error": "Page not found"})
                     return
