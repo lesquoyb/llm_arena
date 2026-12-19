@@ -118,7 +118,7 @@ def validate_config(value: dict) -> dict:
             params = model.get("parameters", {})
             allowed = {"temperature", "top_p", "reasoning_effort", "seed"}
             if model['provider'] in SUBSCRIPTIONS:
-                allowed = {'reasoning_effort'}
+                allowed = {'reasoning_effort', 'cli_tools'}
                 if 'endpoint' in model or not isinstance(model['pricing'], dict) or any(amount(model['pricing'].get(key, 0)) != 0 for key in ('input_per_million','output_per_million','cached_input_per_million','cache_creation_per_million')):
                     raise ArenaError('Subscription providers use local account login and zero marginal pricing')
             elif model["provider"] == "anthropic":
@@ -146,6 +146,8 @@ def validate_config(value: dict) -> dict:
                 validate_effort(model, output["effort"])
             if "reasoning_effort" in params and (not isinstance(params['reasoning_effort'], str) or not params['reasoning_effort'].strip()):
                 raise ArenaError('reasoning_effort must be a nonempty level string; omit it for the provider default')
+            if 'cli_tools' in params and not isinstance(params['cli_tools'], bool):
+                raise ArenaError('cli_tools must be true or false')
             if model['provider'] in SUBSCRIPTIONS:
                 from .reasoning import validate_effort
                 validate_effort(model, params.get('reasoning_effort'))

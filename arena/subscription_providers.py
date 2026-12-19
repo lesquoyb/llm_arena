@@ -19,6 +19,11 @@ SCHEMA = {'type': 'object', 'additionalProperties': False,
               'required': ['name', 'arguments_json']}}}, 'required': ['text', 'tool_calls']}
 
 
+def cli_tools_allowed(model):
+    """True when the participant lets the CLI keep its own tools and configuration."""
+    return (model.get('parameters') or {}).get('cli_tools') is True
+
+
 def environment():
     # Use the CLI's stored account login, never inherited API keys or Arena secrets.
     forbidden = ('ANTHROPIC_', 'OPENAI_', 'ARENA_', 'CLAUDE_CODE_', 'CODEX_API_', 'CODEX_ACCESS_', 'CLAUDE_CONFIG_DIR')
@@ -58,11 +63,20 @@ def payload(model, history, tools, output_limit):
         else:
             content = message_text(item) if role == 'user' else item.get('content')
         messages.append({'role': role, 'content': content})
-    instruction = ('Act as the Arena participant for the supplied conversation. Follow its system instructions. '
-                   'Use only the supplied Arena tools by returning their names and arguments_json (a JSON object encoded as a string). '
-                   'Arena executes these tools and provides results on the next turn. Do not execute shell commands, read files, '
-                   'use network tools or inspect the host environment. Return one JSON object with text and tool_calls. '
-                   'Use an empty tool_calls array for a final text answer.')
+    if cli_tools_allowed(model):
+        instruction = ('Act as the Arena participant for the supplied conversation. Follow its system instructions. '
+                       'Arena actions (documentation, workspace files, analysis, tests, replays, past fights and submission) are only '
+                       'available through the supplied Arena tools: request them by returning their names and arguments_json '
+                       '(a JSON object encoded as a string). Arena executes these tools and provides results on the next turn. '
+                       'You may also use your own CLI tools during this turn, but your working directory is temporary: files '
+                       'written there are discarded and are not part of the Arena workspace. Return one JSON object with text '
+                       'and tool_calls. Use an empty tool_calls array for a final text answer.')
+    else:
+        instruction = ('Act as the Arena participant for the supplied conversation. Follow its system instructions. '
+                       'Use only the supplied Arena tools by returning their names and arguments_json (a JSON object encoded as a string). '
+                       'Arena executes these tools and provides results on the next turn. Do not execute shell commands, read files, '
+                       'use network tools or inspect the host environment. Return one JSON object with text and tool_calls. '
+                       'Use an empty tool_calls array for a final text answer.')
     if output_limit is not None:
         instruction += f' Aim to stay within {output_limit} output tokens; this is a soft limit.'
     prompt = instruction + '\n' + json.dumps({'messages': messages, 'tools': tools}, ensure_ascii=False)
@@ -87,18 +101,37 @@ def respond(model, history, tools, output_limit):
         raise ProviderFailure(f'{provider}: subscription login unavailable. Run {login} and sign in with your account.')
     request = payload(model, history, tools, output_limit)
     effort = request['parameters'].get('reasoning_effort')
+    # With CLI tools, the CLI keeps the account's own configuration: built-in tools, MCP servers,
+    # customizations and permission or sandbox rules. Without them, only Arena's tools are usable.
+    own_tools = cli_tools_allowed(model)
     with tempfile.TemporaryDirectory(prefix='arena-subscription-') as directory:
         schema = Path(directory) / 'response-schema.json'
         schema.write_text(json.dumps(SCHEMA), encoding='utf-8')
-        if provider == 'claude-code':
-            args = ['-p', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence',
-                    '--output-format', 'json', '--json-schema', json.dumps(SCHEMA), '--model', model['model']]
+        if provider == 'claude-code' and own_tools:
+            # stream-json keeps the CLI's internal tool use in the recorded response. Nobody can answer
+            # a permission prompt here: refuse such calls at once instead of waiting for the timeout.
+            args = ['-p', '--no-session-persistence', '--permission-prompts', 'none', '--output-format', 'stream-json',
+                    '--verbose', '--json-schema', json.dumps(SCHEMA), '--model', model['model']]
+            if effort:
+                # Settings files still load here, and a CLAUDE_CODE_EFFORT_LEVEL in their env would override
+                # --effort: pin it through the flag settings, which take precedence over them.
+                args += ['--effort', effort, '--settings', json.dumps({'env': {'CLAUDE_CODE_EFFORT_LEVEL': effort}})]
+        elif provider == 'claude-code':
+            # No settings files either: an effortLevel, a thinking toggle or an env entry there would change
+            # the request, and a CLAUDE_CODE_EFFORT_LEVEL in that env would even override --effort.
+            args = ['-p', '--safe-mode', '--strict-mcp-config', '--setting-sources', '', '--tools', '',
+                    '--no-session-persistence', '--output-format', 'json', '--json-schema', json.dumps(SCHEMA),
+                    '--model', model['model']]
             if effort:
                 args += ['--effort', effort]
         else:
-            args = ['exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only',
-                    '--no-subagents', '--json', '--output-schema', str(schema), '--model', model['model'],
-                    '-c', 'web_search="disabled"', '-c', 'features.shell_tool=false']
+            if own_tools:
+                args = ['exec', '--ephemeral', '--skip-git-repo-check', '--json', '--output-schema', str(schema),
+                        '--model', model['model']]
+            else:
+                args = ['exec', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only',
+                        '--no-subagents', '--json', '--output-schema', str(schema), '--model', model['model'],
+                        '-c', 'web_search="disabled"', '-c', 'features.shell_tool=false']
             if effort:
                 args += ['-c', 'model_reasoning_effort=' + json.dumps(effort)]
             args += ['-']
@@ -132,18 +165,23 @@ def respond(model, history, tools, output_limit):
             raise cli_failure(provider, (stdout + '\n' + stderr)[-4000:])
     try:
         if provider == 'claude-code':
-            raw = json.loads(stdout)
-            if raw.get('is_error'):
-                raise cli_failure(provider, str(raw.get('result', 'CLI error')))
-            answer = raw.get('structured_output') or json.loads(raw['result'])
-            usage = normalize('anthropic', raw.get('usage'))
-            request_id = raw.get('session_id')
+            if own_tools:
+                events = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+                final = next(event for event in reversed(events) if event.get('type') == 'result')
+                raw = {'events': events}
+            else:
+                raw = final = json.loads(stdout)
+            if final.get('is_error'):
+                raise cli_failure(provider, str(final.get('result', 'CLI error')))
+            answer = final.get('structured_output') or json.loads(final['result'])
+            usage = normalize('anthropic', final.get('usage'))
+            request_id = final.get('session_id')
         else:
             events = [json.loads(line) for line in stdout.splitlines() if line.strip()]
             raw = {'events': events}
             if any(event.get('type') in {'turn.failed', 'error'} for event in events):
                 raise cli_failure(provider, json.dumps([event for event in events if event.get('type') in {'turn.failed', 'error'}]))
-            if any(event.get('item', {}).get('type') in {'command_execution', 'mcp_tool_call', 'web_search', 'file_change'} for event in events):
+            if not own_tools and any(event.get('item', {}).get('type') in {'command_execution', 'mcp_tool_call', 'web_search', 'file_change'} for event in events):
                 raise ProviderFailure('Codex attempted to use a tool outside Arena', uncertain=True)
             answer = json.loads(next(event['item']['text'] for event in reversed(events)
                                      if event.get('type') == 'item.completed' and event['item'].get('type') == 'agent_message'))
@@ -162,4 +200,6 @@ def respond(model, history, tools, output_limit):
             'request_id': request_id, 'sent_parameters': request, 'request_sha256': digest(request),
             'model_version': None, 'retries': [], 'api_protocol': 'subscription-cli',
             'cost_usd': '0', 'cost_status': 'subscription_marginal_cost_assumed',
-            'adapter_notes': ['Subscription quotas apply; additional usage charges are controlled by account settings. Output cap is advisory.']}
+            'adapter_notes': ['Subscription quotas apply; additional usage charges are controlled by account settings. Output cap is advisory.',
+                              *(['CLI tools allowed: internal tool use is kept in the raw CLI events and is not counted as Arena tool calls.']
+                                if own_tools else [])]}
