@@ -43,6 +43,8 @@ class SubscriptionProviderTests(unittest.TestCase):
             self.assertEqual(result['usage']['input_tokens'], 13)
             self.assertIn('--safe-mode', popen.call_args.args[0])
             self.assertIn('--no-session-persistence', popen.call_args.args[0])
+            args = popen.call_args.args[0]
+            self.assertEqual(args[args.index('--setting-sources') + 1], '')
         history += [result, {'role': 'tool', 'name': 'arena_probe', 'provider_call_id': result['tool_calls'][0]['id'], 'result': {'value': 'ok'}}]
         snapshot = request_snapshot(model('claude-code'), history, [], None)
         self.assertEqual(snapshot['endpoint'], 'local:subscription/claude-code')
@@ -77,6 +79,8 @@ class SubscriptionProviderTests(unittest.TestCase):
         self.assertIn('--verbose', args)
         self.assertEqual(args[args.index('--permission-prompts') + 1], 'none')
         self.assertEqual(args[args.index('--effort') + 1], 'high')
+        self.assertNotIn('--setting-sources', args)
+        self.assertEqual(json.loads(args[args.index('--settings') + 1]), {'env': {'CLAUDE_CODE_EFFORT_LEVEL': 'high'}})
         self.assertEqual(result['tool_calls'][0]['arguments'], {'value': 'ok'})
         self.assertEqual(result['request_id'], 'claude-session')
         self.assertEqual(result['raw']['events'][1]['message']['content'][0]['name'], 'WebSearch')

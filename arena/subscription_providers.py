@@ -113,10 +113,15 @@ def respond(model, history, tools, output_limit):
             args = ['-p', '--no-session-persistence', '--permission-prompts', 'none', '--output-format', 'stream-json',
                     '--verbose', '--json-schema', json.dumps(SCHEMA), '--model', model['model']]
             if effort:
-                args += ['--effort', effort]
+                # Settings files still load here, and a CLAUDE_CODE_EFFORT_LEVEL in their env would override
+                # --effort: pin it through the flag settings, which take precedence over them.
+                args += ['--effort', effort, '--settings', json.dumps({'env': {'CLAUDE_CODE_EFFORT_LEVEL': effort}})]
         elif provider == 'claude-code':
-            args = ['-p', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence',
-                    '--output-format', 'json', '--json-schema', json.dumps(SCHEMA), '--model', model['model']]
+            # No settings files either: an effortLevel, a thinking toggle or an env entry there would change
+            # the request, and a CLAUDE_CODE_EFFORT_LEVEL in that env would even override --effort.
+            args = ['-p', '--safe-mode', '--strict-mcp-config', '--setting-sources', '', '--tools', '',
+                    '--no-session-persistence', '--output-format', 'json', '--json-schema', json.dumps(SCHEMA),
+                    '--model', model['model']]
             if effort:
                 args += ['--effort', effort]
         else:
