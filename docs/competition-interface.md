@@ -24,7 +24,7 @@ comparisons. **Grouping** in the matrix chooses models or strategy versions.
 
 **More → Appearance** offers three display palettes: **Ink & copper** (default),
 **Forest & chalk**, and **Graphite & iris**. The choice is saved in this browser
-and applies to benchmark views. It does not change model chart colors, win/loss
+and applies throughout the interface. It does not change model chart colors, win/loss
 colors, experiment inputs or recorded results. Chart colors remain in
 **More → Chart settings**.
 

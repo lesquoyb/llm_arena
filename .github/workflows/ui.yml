@@ -29,6 +29,12 @@ jobs:
         run: node scripts/test-charts.cjs
       - name: Check benchmark creation and launch confirmation
         run: node scripts/test-benchmark-flow.cjs
+      - name: Check run selection and score differences
+        run: node scripts/test-comparison.cjs
+      - name: Check subscription tool settings and required reasoning effort
+        env:
+          ARENA_UI_FOCUS: subscription-tools
+        run: node scripts/test-ui.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -37,4 +43,5 @@ jobs:
             runs/ui-browser/
             runs/chart-browser/
             runs/benchmark-browser/
+            runs/comparison-browser/
           if-no-files-found: warn

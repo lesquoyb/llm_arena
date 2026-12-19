@@ -71,6 +71,31 @@ async function main() {
         const a=luminance(fg),b=luminance(bg),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
         assert(ratio>=minimum, `${palette} ${label} contrast: ${ratio.toFixed(2)}`);
       }
+      const theme = await page.evaluate(() => {
+        const style=getComputedStyle(document.body);
+        return [style.backgroundColor,style.getPropertyValue('--blue').trim()];
+      });
+      // The selected palette follows the user into profile management and creation.
+      for (const [view,marker] of [['participants','#participant-cards'],['editor','#competition-form']]) {
+        await page.goto(url + '/#view=' + view);
+        await page.locator(marker).waitFor();
+        assert.deepEqual(await page.evaluate(() => {
+          const style=getComputedStyle(document.body);
+          return [style.backgroundColor,style.getPropertyValue('--blue').trim()];
+        }), theme, `${palette} stays consistent on ${view}`);
+        for(const width of [1440,390,320]) {
+          await page.setViewportSize({width,height:900});
+          assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1), `${view} overflow at ${width}`);
+          if(view==='participants')assert(await page.locator('.profile-card').evaluateAll(nodes=>nodes.every(node=>{
+            const box=node.getBoundingClientRect();
+            return [...node.querySelectorAll('button')].every(button=>{
+              const rect=button.getBoundingClientRect();return rect.left>=box.left-1&&rect.right<=box.right+1;
+            });
+          })), 'Profile actions stay within their row');
+        }
+      }
+      await page.setViewportSize({width:1440,height:1000});
+      await open();
     }
     await page.reload();
     await page.locator('#results-ranking').waitFor();

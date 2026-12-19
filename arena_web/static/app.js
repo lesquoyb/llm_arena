@@ -809,6 +809,7 @@ async function renderRoute() {
   };
   $("#main").innerHTML = (renderers[S.view] || dashboard)();
   if (S.view === "editor") {updateStatPreviews();updateCompetitionSelection();}
+  if (S.view === "compare") updateComparisonSelection();
 }
 function completed(report) {
   if (!report) return 0;
@@ -1020,10 +1021,10 @@ function competitionGroupPicker() {
 function participantCards(term = "") {
   const profiles = participantProfiles(term);
   return profiles.length ? profiles.map(({spec:m,key_configured,key_optional}) => `<article class="profile-card">
-    <div class="profile-card-top"><span class="provider-mark provider-${e(m.provider)}" aria-hidden="true">${e((PROVIDER_NAMES[m.provider] || m.provider)[0])}</span>${badge(m.profile === "saved-strategy" ? "Saved strategy" : PROVIDER_NAMES[m.provider] || m.provider)}<span class="spacer"></span><button class="icon-button" data-action="delete-participant" data-id="${e(m.id)}" title="Remove profile" aria-label="Remove ${e(m.id)}">×</button></div>
-    <h2><button class="card-title" data-action="edit-participant" data-id="${e(m.id)}">${e(participantName(m.id))}</button></h2><p class="profile-model">${savedParticipantName(m.id)?`${e(m.id)} · `:''}${e(m.model || m.profile)}</p><div class="participant-group-tags">${participantGroups(m.id).map(g=>badge(g.name)).join("")}</div>
+    <div class="profile-identity"><div class="profile-card-top"><span class="provider-mark provider-${e(m.provider)}" aria-hidden="true">${e((PROVIDER_NAMES[m.provider] || m.provider)[0])}</span>${badge(m.profile === "saved-strategy" ? "Saved strategy" : PROVIDER_NAMES[m.provider] || m.provider)}</div>
+    <h2><button class="card-title" data-action="edit-participant" data-id="${e(m.id)}">${e(participantName(m.id))}</button></h2><p class="profile-model">${savedParticipantName(m.id)?`${e(m.id)} · `:''}${e(m.model || m.profile)}</p><div class="participant-group-tags">${participantGroups(m.id).map(g=>badge(g.name)).join("")}</div></div>
     <dl class="profile-facts">${m.model_size_billion ? `<div><dt>Model size</dt><dd>${fmt(m.model_size_billion,3)}B parameters</dd></div>` : ""}<div><dt>Reasoning</dt><dd>${m.provider === "mock" ? "Scripted" : e(reasoningLabel(m.parameters))}</dd></div>${SUBSCRIPTION_PROVIDERS.includes(m.provider) ? `<div><dt>CLI tools</dt><dd>${m.parameters?.cli_tools === true ? "Allowed" : "Arena tools only"}</dd></div>` : ""}<div><dt>Input / output · $ / 1M</dt><dd>${SUBSCRIPTION_PROVIDERS.includes(m.provider) ? "Subscription quota" : m.pricing ? `${e(m.pricing.input_per_million)} / ${e(m.pricing.output_per_million)}` : "No API cost"}</dd></div></dl>
-    <div class="profile-card-footer"><div class="profile-status">${m.provider === "mock" ? badge("Ready", "green") : SUBSCRIPTION_PROVIDERS.includes(m.provider) ? badge(key_configured ? "Account connected" : "Sign in required", key_configured ? "green" : "orange") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}</div>${m.provider!=="mock"?btn(SUBSCRIPTION_PROVIDERS.includes(m.provider)?"Test subscription":"Test API","test-model",`data-id="${e(m.id)}"`):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}</div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
+    <div class="profile-card-footer"><div class="profile-status">${m.provider === "mock" ? badge("Ready", "green") : SUBSCRIPTION_PROVIDERS.includes(m.provider) ? badge(key_configured ? "Account connected" : "Sign in required", key_configured ? "green" : "orange") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}</div>${m.provider!=="mock"?btn(SUBSCRIPTION_PROVIDERS.includes(m.provider)?"Test subscription":"Test API","test-model",`data-id="${e(m.id)}"`):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}<button class="icon-button" data-action="delete-participant" data-id="${e(m.id)}" title="Remove profile" aria-label="Remove ${e(m.id)}">×</button></div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
 }
 const defaultKeyBinding = provider => ({
   openai: "ARENA_OPENAI_KEY", anthropic: "ARENA_ANTHROPIC_KEY",
@@ -1067,7 +1068,7 @@ async function providerModels(identifier) {
 }
 
 function participants() {
-  return head("Participants", "Reusable model profiles for your competitions.", btn("＋ Add participant", "new-participant", "", true)) +
+  return head("Participants", "Models, connections and fixed strategies for your benchmarks.", btn("Add participant", "new-participant", "", true)) +
     `<div class="participant-tools" role="group" aria-label="Manage participants"><div class="actions">${btn("Providers & bulk add","providers")}${btn("Add reference strategy","add-reference")}${btn("Groups","participant-groups")}</div>${btn("Chart colors","chart-colors")}</div>` +
     `<div class="collection-toolbar"><input type="search" id="participant-search" placeholder="Search name, model or provider" aria-label="Search participants">${selectField("Filter by group","participant_group_filter",[["","All profiles"],["ungrouped","Ungrouped"],...S.boot.participant_groups.map(g=>[g.id,g.name])],S.participantGroup||"")}<span id="participant-count" aria-live="polite">${participantProfiles().length} of ${S.boot.participants.length} profiles</span></div><div class="profile-grid" id="participant-cards">${participantCards()}</div><details class="quiet-details"><summary>API keys and pricing</summary><p>Keys entered in the interface stay in server memory. Prices are entered in USD per million tokens. Existing competitions retain the settings saved at launch.</p></details>`;
 }
@@ -1092,7 +1093,7 @@ function workspaceOptions(scope=false) {
 function setWorkspace(id) {
   S.workspace=id;
   localStorage.setItem('arena-workspace',id);
-  S.comparison=null;S.compareSelection=[];S.workspaceSummary=null;S.workspaceGroup=0;
+  S.comparison=null;S.compareSelection=[];S.compareApplied=[];S.compareReferences={};S.workspaceSummary=null;S.workspaceGroup=0;
 }
 function scoped(rows) {
   return rows.filter(row=>!S.workspace || (S.workspace==='unassigned' ? !row.workspace_id : row.workspace_id===S.workspace));
@@ -1386,7 +1387,7 @@ function participantDialog(identifier = null, provider = null, connection = null
         ["codex", "Codex (subscription)"],
       ],
       p,
-    )}
+    )}${p!=='mock'&&!SUBSCRIPTION_PROVIDERS.includes(p)?field("Exact model ID", "model", m.model || "", "text", "The exact ID accepted by the API.", "required"):''}
  ${
    p === "mock"
      ? selectField(
@@ -1397,7 +1398,7 @@ function participantDialog(identifier = null, provider = null, connection = null
          "single-shot submits a simple strategy; repair-and-submit fixes a script and submits rush.",
        )
      : SUBSCRIPTION_PROVIDERS.includes(p) ? `</div></section><section class="form-section"><h3>Subscription</h3><div class="form-grid"><p class="muted full">Uses your local CLI account. Sign in with ${p === 'claude-code' ? 'claude auth login' : 'codex login'}. Plan limits apply. Disable additional usage or paid credits in your account to avoid extra charges.</p>${field('Model ID or CLI alias','model',m.provider===p?m.model||'':'','text',p==='claude-code'?'For example, sonnet or opus.':'Enter a Codex model available on your ChatGPT plan.','required')}${selectField('Reasoning effort','reasoning_effort',[['','Provider default'],...['low','medium','high','xhigh',...(p==='claude-code'?['max']:[])].map(v=>[v,v])],m.parameters?.reasoning_effort||'','',m.provider===p&&m.parameters?.cli_tools===true?'required':'')}<div class="field full"><label class="check"><input type="checkbox" name="cli_tools" ${m.provider===p&&m.parameters?.cli_tools===true?'checked':''}>Let the CLI use its own tools</label><small>Off by default: the model only uses Arena's tools, like API models. On: the CLI uses your own configuration (its tools, MCP servers, customizations and permission or sandbox rules) and can, for example, search the web, or read files and run commands on this machine, including other participants' strategies. Choose a reasoning effort: Provider default would come from that configuration. Tools that need approval are refused unless your CLI settings allow them. Internal tool use is recorded with each response but not counted as Arena tool calls, and results are not comparable with participants limited to Arena's tools.</small></div>${field('Call timeout (seconds)','timeout_seconds',m.timeout_seconds||300,'number','Maximum duration of one CLI call. Allow more time when the CLI uses its own tools.','required min="1" max="3600"')}${field('Model size (B parameters), optional','model_size_billion',m.model_size_billion??'','number','','min="0.000001" step="any"')}`
-     : `</div></section><section class="form-section"><h3>Connection</h3><div class="form-grid">${field("API key environment variable", "api_key_env", m.api_key_env || defaultKeyBinding(p), "text", "Name of the server environment variable containing the key, or the name under which to store a session key entered below.", "required")}<label class="field full">API key (this server session only)<input name="secret" type="password" autocomplete="new-password" placeholder="Optional for local compatible servers; otherwise leave blank to keep the key"><small>Not returned to the browser or written to configuration files.</small></label>${p === "openai-compatible" ? field("Full API endpoint", "endpoint", m.endpoint || "", "url", "Ollama: http://localhost:11434/v1/chat/completions. HTTP is allowed on loopback; remote servers require HTTPS. API keys are optional for local compatible servers.", "required") : p === "openai" ? '<p class="muted">Uses the official OpenAI API. No endpoint required.</p>' : m.endpoint ? field("HTTPS endpoint", "endpoint", m.endpoint, "url") : ""}</div></section><section class="form-section"><h3>Model</h3><div class="form-grid"><div class="field full">${btn("Load models", "list-models")}<label class="field" hidden id="model-search-field">Search models<input type="search" id="model-search" placeholder="Filter by model name or ID"></label><div id="available-models" class="model-catalog" role="group" aria-label="Available models" hidden></div><small id="model-list-status">Load models available to the configured API key. You can also enter an ID manually.</small><details id="excluded-models" hidden><summary>Excluded models</summary><div id="excluded-model-list"></div></details></div>${field("Exact model ID", "model", m.model || "", "text", "The exact ID accepted by the API.", "required")}${reasoningField(p, m.parameters || {}, m.model || "")}${field("Model size (B parameters), optional", "model_size_billion", m.model_size_billion ?? "", "number", "Total parameters in billions: 7 for 7B, 0.5 for 500M. For MoE use total parameters, not active parameters. This is not disk size or VRAM usage. Leave blank when unknown.", 'min="0.000001" max="1000000" step="any"')}</div></section><details class="form-section form-disclosure" ${!identifier ? "open" : ""}><summary>Token pricing <span>USD per million</span></summary><div class="form-grid">${field("Input price / million tokens ($)", "input_price", pricing.input_per_million ?? "", "number", "", 'required min="0" step="any"')}${field("Output price / million tokens ($)", "output_price", pricing.output_per_million ?? "", "number", "", 'required min="0" step="any"')}${field("Price date", "pricing_date", pricing.date || new Date().toISOString().slice(0, 10), "date", "", "required")}${field("Cache read price / million ($), optional", "cached_price", pricing.cached_input_per_million ?? "", "number", "Blank uses the standard input price.", 'min="0" step="any"')}${field("Cache write price / million ($), optional", "creation_price", pricing.cache_creation_per_million ?? "", "number", "", 'min="0" step="any"')}</div></details><details class="form-section form-disclosure"><summary>Advanced settings <span>Limits, retries & parameters</span></summary><div class="form-grid">${field("Maximum input per call (tokens)", "max_input_tokens_per_call", m.max_input_tokens_per_call ?? "", "number", "Optional. Blank disables local input admission limits.", 'min="1"')}${field("Maximum output per call (tokens)", "max_output_tokens", m.max_output_tokens ?? "", "number", p === "anthropic" ? "Required by Anthropic (max_tokens)." : "Optional. Blank uses the API default; one call may exceed the remaining financial budget.", p === "anthropic" ? 'required min="1"' : 'min="1"')}${field("Call timeout (seconds)", "timeout_seconds", m.timeout_seconds || 60, "number", "Socket connection/read timeout. Streaming activity can keep a call open longer.", 'required min="1" max="3600"')}${field("Pause after no provider output (seconds)","inactivity_timeout_seconds",m.inactivity_timeout_seconds??300,"number","Pauses this conversation and frees its request slot when no text, reasoning or tool output arrives. Keepalive signals do not count. Increase for long silent reasoning or local prompt processing.",'required min="1" max="3600"')}${field("Retries on HTTP 429", "max_retries", m.max_retries ?? 1, "number", "Calls with unknown outcomes are not retried automatically.", 'required min="0" max="3"')}${p === "anthropic" ? `<p class="muted">Seed: not available in the Anthropic API.</p>` : field("Model seed", "model_seed", m.parameters?.seed ?? (identifier ? "" : 0), "number", p === "openai-compatible" ? "Server support varies. Identical output is not guaranteed." : "Sent with every call when supported by the model. Identical output is not guaranteed.", 'min="0" max="2147483647"')}<label class="field full">Model parameters (JSON)<textarea name="parameters" class="mono">${e(pretty(m.parameters || {}))}</textarea><small>API-specific options such as temperature and top_p. Use the seed and reasoning controls above. The reasoning selector is authoritative; it overrides reasoning_effort (OpenAI) or output_config.effort (Anthropic).</small></label>`
+     : `</div></section><section class="form-section"><h3>Connection</h3><div class="form-grid">${field("API key environment variable", "api_key_env", m.api_key_env || defaultKeyBinding(p), "text", "Name of the server environment variable containing the key, or the name under which to store a session key entered below.", "required")}<label class="field full">API key (this server session only)<input name="secret" type="password" autocomplete="new-password" placeholder="Optional for local compatible servers; otherwise leave blank to keep the key"><small>Not returned to the browser or written to configuration files.</small></label>${p === "openai-compatible" ? field("Full API endpoint", "endpoint", m.endpoint || "", "url", "Ollama: http://localhost:11434/v1/chat/completions. HTTP is allowed on loopback; remote servers require HTTPS. API keys are optional for local compatible servers.", "required") : p === "openai" ? '<p class="muted">Uses the official OpenAI API. No endpoint required.</p>' : m.endpoint ? field("HTTPS endpoint", "endpoint", m.endpoint, "url") : ""}</div></section><section class="form-section"><h3>Model</h3><div class="form-grid"><div class="field full">${btn("Load models", "list-models")}<label class="field" hidden id="model-search-field">Search models<input type="search" id="model-search" placeholder="Filter by model name or ID"></label><div id="available-models" class="model-catalog" role="group" aria-label="Available models" hidden></div><small id="model-list-status">Load models available to the configured API key. You can also enter an ID manually.</small><details id="excluded-models" hidden><summary>Excluded models</summary><div id="excluded-model-list"></div></details></div>${reasoningField(p, m.parameters || {}, m.model || "")}${field("Model size (B parameters), optional", "model_size_billion", m.model_size_billion ?? "", "number", "Total parameters in billions: 7 for 7B, 0.5 for 500M. For MoE use total parameters, not active parameters. This is not disk size or VRAM usage. Leave blank when unknown.", 'min="0.000001" max="1000000" step="any"')}</div></section><details class="form-section form-disclosure" ${!identifier ? "open" : ""}><summary>Token pricing <span>USD per million</span></summary><div class="form-grid">${field("Input price / million tokens ($)", "input_price", pricing.input_per_million ?? "", "number", "", 'required min="0" step="any"')}${field("Output price / million tokens ($)", "output_price", pricing.output_per_million ?? "", "number", "", 'required min="0" step="any"')}${field("Price date", "pricing_date", pricing.date || new Date().toISOString().slice(0, 10), "date", "", "required")}${field("Cache read price / million ($), optional", "cached_price", pricing.cached_input_per_million ?? "", "number", "Blank uses the standard input price.", 'min="0" step="any"')}${field("Cache write price / million ($), optional", "creation_price", pricing.cache_creation_per_million ?? "", "number", "", 'min="0" step="any"')}</div></details><details class="form-section form-disclosure"><summary>Advanced settings <span>Limits, retries & parameters</span></summary><div class="form-grid">${field("Maximum input per call (tokens)", "max_input_tokens_per_call", m.max_input_tokens_per_call ?? "", "number", "Optional. Blank disables local input admission limits.", 'min="1"')}${field("Maximum output per call (tokens)", "max_output_tokens", m.max_output_tokens ?? "", "number", p === "anthropic" ? "Required by Anthropic (max_tokens)." : "Optional. Blank uses the API default; one call may exceed the remaining financial budget.", p === "anthropic" ? 'required min="1"' : 'min="1"')}${field("Call timeout (seconds)", "timeout_seconds", m.timeout_seconds || 60, "number", "Socket connection/read timeout. Streaming activity can keep a call open longer.", 'required min="1" max="3600"')}${field("Pause after no provider output (seconds)","inactivity_timeout_seconds",m.inactivity_timeout_seconds??300,"number","Pauses this conversation and frees its request slot when no text, reasoning or tool output arrives. Keepalive signals do not count. Increase for long silent reasoning or local prompt processing.",'required min="1" max="3600"')}${field("Retries on HTTP 429", "max_retries", m.max_retries ?? 1, "number", "Calls with unknown outcomes are not retried automatically.", 'required min="0" max="3"')}${p === "anthropic" ? `<p class="muted">Seed: not available in the Anthropic API.</p>` : field("Model seed", "model_seed", m.parameters?.seed ?? (identifier ? "" : 0), "number", p === "openai-compatible" ? "Server support varies. Identical output is not guaranteed." : "Sent with every call when supported by the model. Identical output is not guaranteed.", 'min="0" max="2147483647"')}<label class="field full">Model parameters (JSON)<textarea name="parameters" class="mono">${e(pretty(m.parameters || {}))}</textarea><small>API-specific options such as temperature and top_p. Use the seed and reasoning controls above. The reasoning selector is authoritative; it overrides reasoning_effort (OpenAI) or output_config.effort (Anthropic).</small></label>`
  }</div>${p === "mock" || SUBSCRIPTION_PROVIDERS.includes(p) ? "</section>" : "</details>"}<div class="form-footer">${btn("Cancel", "close-dialog")}<button type="submit" class="button primary">Save participant</button></div></form>`,
   );
 }
@@ -2389,7 +2390,7 @@ function runAppearance() {
   return RUN_APPEARANCES.some(item=>item.id===saved)?saved:'mineral';
 }
 function runAppearanceDialog() {
-  openDialog('Benchmark appearance','Preview a palette. Model colors and win / loss colors stay unchanged.',
+  openDialog('Interface appearance','Preview a palette. Model colors and win / loss colors stay unchanged.',
     `<div class="run-appearance-options" role="group" aria-label="Benchmark palettes">${RUN_APPEARANCES.map(item=>`<button type="button" class="run-appearance-option" data-action="run-appearance" data-palette="${item.id}" aria-pressed="${runAppearance()===item.id}"><span class="palette-sample" data-palette="${item.id}" aria-hidden="true"><i></i><i></i><i></i></span><strong>${item.name}</strong><small>${item.description}</small><span class="palette-selection">${runAppearance()===item.id?'Selected':'Use palette'}</span></button>`).join('')}</div><div class="form-footer">${btn('Done','close-dialog')}</div>`);
 }
 function runScope() {
@@ -3117,7 +3118,7 @@ function competitionChartContext(detail, run) {
 async function downloadChart(node) {
   const chart=node.closest('.resource-chart,.overview-card,.comparison-chart,.workspace-chart');
   if(!chart)return;
-  const heading=chart.querySelector('.overview-section-head h2,.overview-section-head h3,.panel-title h2')?.textContent.trim();
+  const heading=chart.querySelector('.overview-section-head h2,.overview-section-head h3,.panel-title h2,.panel-title h3')?.textContent.trim();
   let title=chart.classList.contains('comparison-chart')?`Scores across competitions · ${heading}`:
     chart.querySelector('#overview-evolution-chart')?'Scores by round':heading||'Arena chart';
   if(chart.querySelector('.overview-ranking')||chart.classList.contains('workspace-chart'))title='Overall match score';
@@ -3161,6 +3162,7 @@ async function downloadChart(node) {
 }
 function chartExportCaption(chart) {
   const score='Match score = (wins + ½ draws) ÷ fights.';
+  if(chart.classList.contains('comparison-chart'))return 'Equal-weight mean of complete conversations against the same fixed opponents. Missing results are left blank.';
   if(chart.id==='model-usage-cost')return 'Estimated preparation cost in USD.';
   if(chart.id==='model-usage-tokens')return 'Input + output tokens used during preparation.';
   if(chart.querySelector('.overview-matrix')) {
@@ -4608,13 +4610,105 @@ function playReplay() {
     Number($("#replay-speed").value),
   );
 }
+function comparisonRuns() {
+  return scoped(S.boot.runs).filter(run=>!run.archived&&!run.error);
+}
+function comparisonRunName(id) {
+  return chartRunName(id)||S.boot.runs.find(run=>run.id===id)?.name||id;
+}
+function comparisonSelectionChips(expanded=false) {
+  const chips=(S.compareSelection||[]).map(id=>`<button type="button" class="compare-chip" data-action="compare-remove" data-run="${e(id)}" aria-label="Remove ${e(comparisonRunName(id))} (${e(id)})"><span>${e(comparisonRunName(id))}<small>${e(id)}</small></span><span aria-hidden="true">×</span></button>`);
+  return chips.slice(0,4).join('')+(chips.length>4?`<details class="compare-more-selected" ${expanded?'open':''}><summary>${chips.length-4} more selected runs</summary><div>${chips.slice(4).join('')}</div></details>`:'');
+}
+function updateComparisonSelection() {
+  const picker=$('#compare-picker');if(!picker)return;
+  const selected=new Set(S.compareSelection||[]),term=(S.compareSearch||'').trim().toLowerCase(),mode=S.compareMode||'';
+  let shown=0;
+  for(const row of $$('.compare-run-row',picker)) {
+    const matches=(!term||row.dataset.search.includes(term))&&(!mode||row.dataset.mode===mode);
+    row.hidden=!matches;if(matches)shown++;
+    const input=$('input',row);input.checked=selected.has(input.value);
+    input.disabled=!!S.compareBusy||(selected.size>=200&&!input.checked);
+  }
+  $('#compare-selection-count').textContent=countLabel(selected.size,'run')+' selected';
+  $('#compare-visible-count').textContent=`${shown} of ${comparisonRuns().length} runs shown`;
+  $('#compare-no-runs').hidden=shown>0;
+  $('#compare-selected').innerHTML=comparisonSelectionChips(!!$('.compare-more-selected')?.open);
+  $('#compare-selected').hidden=!selected.size;
+  $('[data-action="compare-selection"]',picker).disabled=!selected.size||S.compareBusy;
+  $('[data-action="compare-selection"]',picker).textContent=S.compareBusy?'Comparing…':'Compare selected runs';
+  $('[data-action="compare-clear"]',picker).disabled=!selected.size||S.compareBusy;
+  $('[data-action="compare-select-shown"]',picker).disabled=!!S.compareBusy;
+  for(const chip of $$('.compare-chip'))chip.disabled=!!S.compareBusy;
+  $('#comparison-result').setAttribute('aria-busy',String(!!S.compareBusy));
+  const stale=$('#comparison-stale');
+  if(stale)stale.hidden=!S.comparison||JSON.stringify([...selected].sort())===JSON.stringify([...(S.compareApplied||[])].sort());
+}
 function comparePage() {
-  const runs = scoped(S.boot.runs).filter((r) => !r.archived && !r.error),
-    selected = S.compareSelection || [];
-  return (
-    head("Compare results", "Comparison by model and competition protocol.") +
-    `<section class="panel"><h2>Select competitions</h2><p class="muted">Complete experiments are compared against fixed opponents.</p><div class="comparison-select">${runs.map((r) => `<label class="choice"><input type="checkbox" name="compare-run" value="${e(r.id)}" ${selected.includes(r.id) ? "checked" : ""}><span><strong>${e(r.name)}</strong><small>${date(r.created_at)} · ${r.simulated ? "simulation" : r.simulated === false ? "Real API calls" : "Tournament"}</small></span></label>`).join("")}</div><div class="form-footer">${btn("Compare selected runs", "compare-selection", "", true)}</div></section><div id="comparison-result">${S.comparison ? comparisonResult(S.comparison) : notice("Mock runs and API runs form separate groups. Exports are not counted twice.")}</div>`
-  );
+  const runs=comparisonRuns(),eligible=new Set(runs.map(run=>run.id));
+  S.compareSelection=(S.compareSelection||[]).filter(id=>eligible.has(id));
+  const selected=S.compareSelection;
+  return head('Compare benchmarks','Choose runs, then compare their scores against the same fixed opponents.')+
+    `<details class="compare-picker" id="compare-picker" ${S.comparison?'':'open'}><summary><strong id="compare-selection-count">${countLabel(selected.length,'run')} selected</strong><span>Choose or change runs</span></summary><div class="compare-picker-body">
+      <div id="compare-error" class="notice error" role="alert" tabindex="-1" hidden></div>
+      <div class="compare-search"><input type="search" id="compare-search" aria-label="Search benchmark runs" placeholder="Find a run by name or ID" value="${e(S.compareSearch||'')}"><label>Type<select id="compare-mode" aria-label="Run type">${[['','All runs'],['api','API & subscription'],['mock','Built-in strategies'],['provided','Provided strategies']].map(([value,label])=>`<option value="${value}" ${S.compareMode===value?'selected':''}>${label}</option>`).join('')}</select></label></div>
+      <div class="compare-list-toolbar"><span id="compare-visible-count" aria-live="polite">${runs.length} runs shown</span>${btn('Select shown','compare-select-shown')}${btn('Clear selection','compare-clear',selected.length?'':'disabled')}</div>
+      <div class="comparison-select" role="group" aria-label="Benchmark runs">${runs.map(run=>{
+        const mode=run.simulated===true?'mock':run.simulated===false?'api':'provided';
+        return `<label class="compare-run-row" data-search="${e((run.name+' '+run.id+' '+chartRunName(run.id)).toLowerCase())}" data-mode="${mode}"><input type="checkbox" name="compare-run" value="${e(run.id)}" ${selected.includes(run.id)?'checked':''}><span class="compare-run-name"><strong>${e(comparisonRunName(run.id))}</strong><small>${e(run.id)}</small></span><span class="compare-run-meta">${date(run.created_at)}<small>${mode==='mock'?'Built-in strategies':mode==='api'?'API / subscription':'Provided strategies'} · ${countLabel(run.models||0,'participant')}</small></span></label>`;
+      }).join('')}</div><p id="compare-no-runs" class="muted" ${runs.length?'hidden':''}>${runs.length?'No runs match these filters. Change the search or run type.':'No benchmark runs available. Run a benchmark to start comparing results.'}</p>
+      <div class="compare-picker-footer"><small>Up to 200 runs. Exports are excluded from this list.</small>${btn('Compare selected runs','compare-selection',selected.length?'':'disabled',true)}</div>
+    </div></details><div id="compare-selected" class="compare-selected" aria-label="Selected runs" ${selected.length?'':'hidden'}>${comparisonSelectionChips()}</div>
+    <div id="comparison-stale" class="notice warn" role="status" hidden>Selection changed. Compare selected runs again to update these results.</div>
+    <div id="comparison-result">${S.comparison?comparisonResult(S.comparison):`<div class="compare-intro"><h2>Start with the runs you want to compare</h2><p>Scores use complete conversations against fixed opponents. Runs with different rules or preparation settings stay in separate groups.</p></div>`}</div>`;
+}
+function comparisonRunScores(group) {
+  const scores=new Map();
+  for(const point of group.series) {
+    const key=`${point.model}/${point.model_signature}/g${point.generation}/${point.condition}`;
+    if(!scores.has(key))scores.set(key,new Map());
+    const runs=scores.get(key);
+    if(!runs.has(point.run))runs.set(point.run,{sum:0,count:0,excluded:0});
+    const value=runs.get(point.run);
+    if(Number.isFinite(point.score)&&!point.failed){value.sum+=point.score;value.count++;}
+    else value.excluded++;
+  }
+  return scores;
+}
+function comparisonRunValues(scores,key,run) {
+  const value=scores.get(key)?.get(run)||{sum:0,count:0,excluded:0};
+  return {...value,score:value.count?value.sum/value.count:null};
+}
+function comparisonDifference(score,reference) {
+  if(score==null)return '<span class="compare-delta unavailable">No complete score</span>';
+  if(reference==null)return '<span class="compare-delta unavailable">No reference score</span>';
+  const delta=(score-reference)*100,absolute=Math.abs(delta);
+  if(absolute<1e-10)return '<span class="compare-delta">0 pp · unchanged</span>';
+  return `<span class="compare-delta ${delta>0?'positive':'negative'}">${delta>0?'+':'−'}${absolute<.05?'&lt;0.1':fmt(absolute,1)} pp <small>${delta>0?'higher':'lower'}</small></span>`;
+}
+function comparisonGroup(group,index) {
+  const times=new Map(group.series.map(point=>[point.run,point.created_at]));
+  const runs=[...group.runs].sort((a,b)=>(times.get(a)||0)-(times.get(b)||0)||a.localeCompare(b));
+  const saved=S.compareReferences?.[group.id],reference=runs.includes(saved)?saved:runs[0];
+  const columns=[reference,...runs.filter(id=>id!==reference)];
+  const rows=orderCandidates(group.models,model=>model.model,(a,b)=>a.generation-b.generation||a.condition.localeCompare(b.condition),{run:runs.length===1?runs[0]:null});
+  const values=comparisonRunScores(group);
+  const scores=rows.map(model=>{
+    const base=comparisonRunValues(values,model.key,reference);
+    return `<tr><th scope="row"><strong>${e(participantName(model.model))}</strong><small>${e(generationLabel(model.generation))} · ${e(text(model.condition))}</small><small>${e(model.participant?.model||model.participant?.profile||'')}</small>${raw(model.participant,'Settings')}</th>${columns.map(id=>{
+      const value=comparisonRunValues(values,model.key,id);
+      return `<td data-sort-value="${value.score==null?'':value.score}" ${id===reference?'class="compare-reference"':''}><strong class="compare-score">${value.score==null?'—':pct(value.score)}</strong>${id===reference?'<span class="compare-delta">Reference</span>':comparisonDifference(value.score,base.score)}<small class="compare-samples">${countLabel(value.count,'complete conversation')}${value.excluded?` · ${value.excluded} incomplete`:''}</small></td>`;
+    }).join('')}</tr>`;
+  }).join('');
+  const pooled=table(['Model / round / track','Mean score','Complete conversations','Incomplete','Runs','API cost','Input / output','Errors','Size (B)'],group.models.map(model=>`<tr><td><strong>${e(participantName(model.model))}</strong><small>${generationLabel(model.generation)} · ${text(model.condition)}</small>${raw(model.participant,'Participant configuration')}</td><td>${pct(model.score)}</td><td>${model.conversations}</td><td>${model.excluded}</td><td>${model.runs}</td><td>${money(model.cost_usd)}</td><td>${fmt(model.input_tokens)} / ${fmt(model.output_tokens)}</td><td>${fmt(model.errors)}</td><td>${fmt(model.participant?.model_size_billion,3)}</td></tr>`));
+  return `<section class="comparison-group" data-comparison-group="${e(group.id)}"><div class="comparison-group-head"><div><h2 tabindex="-1">Comparison group ${index+1}</h2><p>${countLabel(runs.length,'run')} · ${group.protocol.simulated?'built-in strategies':'API / subscription'} · same rules and fixed opponents</p></div><label class="compare-reference-control">Reference run<select data-comparison-reference="${e(group.id)}" aria-label="Reference run for comparison group ${index+1}">${runs.map(id=>`<option value="${e(id)}" ${id===reference?'selected':''}>${e(comparisonRunName(id))} · ${e(id)}</option>`).join('')}</select></label></div>
+    <p class="compare-difference-note">Differences are in percentage points (pp), relative to the reference run. ${runs.length===1?'Add another compatible run to see differences.':'A higher score is not by itself evidence of a reliable improvement.'}</p>
+    <div class="compare-score-scroll" role="region" aria-label="Scores for comparison group ${index+1}" tabindex="0"><table class="compare-scores"><thead><tr><th scope="col">Model / round / track</th>${columns.map(id=>`<th scope="col" ${id===reference?'class="compare-reference"':''}><button type="button" class="compare-sort" title="Sort by ${e(comparisonRunName(id))} (${e(id)})"><span>${e(comparisonRunName(id))} <span aria-hidden="true">↕</span></span><small>${e(id)}</small>${id===reference?'<span class="compare-reference-label">Reference</span>':''}</button></th>`).join('')}</tr></thead><tbody>${scores}</tbody></table></div>
+    ${columns.length>1?'<p class="compare-scroll-hint">Scroll the scores sideways to see the other runs.</p>':''}
+    <details class="comparison-disclosure"><summary>Score history & chart</summary><section class="comparison-chart"><div class="panel-title"><h3>Score history</h3>${chartActions()}</div>${lineChart(group)}</section></details>
+    <details class="comparison-disclosure"><summary>Pooled scores & resource totals</summary>${pooled}</details>
+    <details class="comparison-disclosure"><summary>Rules & included runs</summary><div class="compare-run-links">${runs.map(id=>`<a href="#${query({view:'run',run:id,tab:'summary'})}">${e(comparisonRunName(id))}<small>${e(id)}</small></a>`).join('')}</div>${raw(group.protocol,'Scenario, seeds, opponents and preparation settings')}${raw(group.series,'Individual conversation scores')}</details>
+  </section>`;
 }
 function lineChart(group) {
   const runs = [
@@ -4656,8 +4750,7 @@ function lineChart(group) {
     Y = (v) => B - v * (B - T);
   const labelLimit=Math.min(24,Math.max(6,Math.floor((right-L)/runs.length/7)));
   const runLabel=(id,time)=>{
-    const full=chartRunName(id);
-    if(!full)return new Date(time*1000).toLocaleDateString("en-US");
+    const full=chartRunName(id)||id;
     const characters=Array.from(full);
     return characters.length>labelLimit?characters.slice(0,labelLimit-1).join('')+'…':full;
   };
@@ -4677,12 +4770,10 @@ function lineChart(group) {
               }
             : null;
         });
-      return `<polyline points="${points
-        .filter(Boolean)
-        .map((p) => `${p.x},${p.y}`)
-        .join(
-          " ",
-        )}" fill="none" stroke="${colors.get(key)}" stroke-width="2" data-chart-model="${e(key)}" data-chart-label="${e(label)}"/>${points
+      const segments=[];let segment=[];
+      for(const point of points){if(point)segment.push(point);else if(segment.length){segments.push(segment);segment=[];}}
+      if(segment.length)segments.push(segment);
+      return `${segments.filter(part=>part.length>1).map(part=>`<polyline points="${part.map(point=>`${point.x},${point.y}`).join(' ')}" fill="none" stroke="${colors.get(key)}" stroke-width="2" data-chart-model="${e(key)}" data-chart-label="${e(label)}"/>`).join('')}${points
         .filter(Boolean)
         .map(
           (p) =>
@@ -4692,45 +4783,12 @@ function lineChart(group) {
     })
     .join("")}</svg>`;
   return (
-    `<div class="chart-filterable" data-chart-key="history:${e(JSON.stringify(group.protocol))}">`+chart +
+    `<div class="chart-filterable" data-chart-key="history:${e(JSON.stringify(group.protocol))}"><div class="evolution-scroll">`+chart +'</div>'+
     `<div class="chart-legend">${keys.map(key => `<span tabindex="0" data-chart-model="${e(key)}" data-chart-label="${e(labels.get(key))}"><i class="dot" style="background:${colors.get(key)}"></i>${e(labels.get(key))}</span>`).join("")}</div></div>`
   );
 }
 function comparisonResult(data) {
-  return (
-    notice(e(data.explanation)) +
-    data.groups
-      .map(
-        (g, i) =>
-          `<section class="panel comparison-chart"><div class="panel-title"><div><h2>Comparison group ${i + 1}</h2><small>${g.runs.length} competitions; same rules, seeds and fixed opponents</small></div>${chartActions()}${badge(g.protocol.simulated ? "Simulation" : "Real API calls", g.protocol.simulated ? "blue" : "orange")}</div>${lineChart(g)}<div style="margin-top:22px">${table(
-            [
-              "Model / condition",
-              "Size (B)",
-              "Mean score",
-              "Included conversations",
-              "Incomplete",
-              "Competitions",
-              "API cost",
-              "Input / output",
-              "Errors",
-            ],
-            g.models.map(
-              (m) =>
-                `<tr><td><strong>${e(m.model)}</strong><small>${e(m.participant?.provider)} · ${e(m.participant?.model || m.participant?.profile)}</small>${raw(m.participant, "Participant configuration")}<small>${generationLabel(m.generation)} · ${text(m.condition)}</small></td><td>${fmt(m.participant?.model_size_billion,3)}</td><td class="score">${pct(m.score)}</td><td>${m.conversations}</td><td>${m.excluded}</td><td>${m.runs}</td><td>${money(m.cost_usd)}</td><td>${fmt(m.input_tokens)} / ${fmt(m.output_tokens)}</td><td>${fmt(m.errors)}</td></tr>`,
-            ),
-          )}</div>${raw(g, "Individual points and group protocol")}</section>`,
-      )
-      .join("") +
-    (data.excluded.length
-      ? `<section class="panel"><h2>Excluded competitions</h2>${data.excluded.map((r) => `<div class="info-row"><strong>${e(r.run)}</strong><span>${e(r.reason)}</span></div>`).join("")}</section>`
-      : "") +
-    (!data.groups.length
-      ? empty(
-          "No comparable group for this selection",
-          "Select an initial and improved strategies experiment with a completed fixed-opponent evaluation.",
-        )
-      : "")
-  );
+  return `${data.groups.length>1?notice(`${data.groups.length} groups have different protocols. Scores are compared only within each group.`):''}${data.groups.map(comparisonGroup).join('')}${data.excluded.length?`<section class="comparison-excluded"><h2>${countLabel(data.excluded.length,'run')} not included</h2>${data.excluded.map(row=>`<div><strong>${e(comparisonRunName(row.run))}<small>${e(row.run)}</small></strong><span>${e(row.reason)}</span></div>`).join('')}</section>`:''}${!data.groups.length?empty('No comparable results yet','These runs need completed evaluations against the same fixed opponents. Adjust the selection to compare another set of runs.'):''}<details class="comparison-method"><summary>How these comparisons are calculated</summary><p>${e(data.explanation)}</p><p>Each run score is the equal-weight mean of its complete conversations for that model, round and track. Difference = run score − reference-run score, expressed in percentage points. Missing or incomplete results are never scored as zero.</p></details>`;
 }
 function helpPage() {
   return (
@@ -5299,11 +5357,34 @@ document.addEventListener("click", async (event) => {
     else if (a === "replay-prev") renderReplay(R.index - 1);
     else if (a === "replay-next") renderReplay(R.index + 1);
     else if (a === "replay-step") renderReplay(Number(node.dataset.index));
-    else if (a === "compare-selection") {
-      const runs = $$("input[name=compare-run]:checked").map((n) => n.value);
-      S.compareSelection = runs;
-      S.comparison = await api("/api/aggregate", { runs }, true);
-      $("#comparison-result").innerHTML = comparisonResult(S.comparison);
+    else if (a === 'compare-remove'||a === 'compare-clear'||a === 'compare-select-shown') {
+      const selected=new Set(S.compareSelection||[]);
+      if(a==='compare-clear')selected.clear();
+      else if(a==='compare-remove')selected.delete(node.dataset.run);
+      else for(const row of $$('.compare-run-row:not([hidden])')) {
+        if(selected.size>=200)break;selected.add($('input',row).value);
+      }
+      S.compareSelection=[...selected];$('#compare-picker').open=true;updateComparisonSelection();
+      if(a==='compare-remove')($$('.compare-chip').find(chip=>chip.checkVisibility())||$('#compare-picker > summary')).focus();
+    } else if (a === "compare-selection") {
+      if(S.compareBusy)return;
+      const runs=[...(S.compareSelection||[])],epoch=S.epoch;
+      if(!runs.length)return;
+      S.compareBusy=true;updateComparisonSelection();$('#compare-error').hidden=true;
+      try {
+        const comparison=await api('/api/aggregate',{runs},true);
+        if(S.view!=='compare'||epoch!==S.epoch)return;
+        S.comparison=comparison;S.compareApplied=runs;
+        $('#comparison-result').innerHTML=comparisonResult(comparison);
+        $('#compare-picker').open=false;updateComparisonSelection();
+        const heading=$('#comparison-result h2');
+        if(heading){heading.tabIndex=-1;heading.focus();}
+        applyChartVisibility();
+      } catch(error) {
+        if(S.view==='compare'&&epoch===S.epoch) {
+          const output=$('#compare-error');output.textContent=error.message;output.hidden=false;$('#compare-picker').open=true;output.focus();
+        }
+      } finally {S.compareBusy=false;if(S.view==='compare')updateComparisonSelection();}
     } else if (a === "event") {
       const data = await api("/api/event", { run: S.run, id: node.dataset.id });
       openDialog(
@@ -5636,6 +5717,15 @@ document.addEventListener("submit", async (event) => {
 document.addEventListener("change", async (event) => {
   const n = event.target;
   try {
+    if(n.name==='compare-run') {
+      const selected=new Set(S.compareSelection||[]);if(n.checked)selected.add(n.value);else selected.delete(n.value);
+      S.compareSelection=[...selected];updateComparisonSelection();return;
+    }
+    if(n.id==='compare-mode') {S.compareMode=n.value;updateComparisonSelection();return;}
+    if(n.dataset.comparisonReference) {
+      S.compareReferences||={};S.compareReferences[n.dataset.comparisonReference]=n.value;
+      clearChartHover();LiveDOM.update($('#comparison-result'),comparisonResult(S.comparison));applyChartVisibility();return;
+    }
     if(n.name==='cli_tools' && n.form?.elements.reasoning_effort) {
       n.form.elements.reasoning_effort.required=n.checked;
       return;
@@ -5896,6 +5986,7 @@ document.addEventListener("input", (event) => {
   if(n.id==='workspace-member-search') {
     for(const row of $$('.workspace-member'))row.hidden=!row.textContent.toLowerCase().includes(n.value.toLowerCase());
   }
+  if(n.id==='compare-search') {S.compareSearch=n.value;updateComparisonSelection();}
   if (n.id === "participant-search") refreshParticipantCards();
   if(n.id === "competition-participant-search") updateCompetitionSelection();
   if(n.id === "group-member-search")for(const row of $$(".group-member"))row.hidden=!row.textContent.toLowerCase().includes(n.value.toLowerCase());
@@ -6392,7 +6483,7 @@ document.addEventListener("click", (event) => {
 
 const sortableObserver = new MutationObserver(() => {
   for (const table of document.querySelectorAll(
-    "#main table:not(.overview-matrix)",
+    "#main table:not(.overview-matrix):not(.compare-scores)",
   )) {
     const rows = [...(table.tBodies[0]?.rows || [])];
     for (const header of table.querySelectorAll("thead th")) {

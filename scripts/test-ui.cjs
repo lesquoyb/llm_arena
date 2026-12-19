@@ -200,6 +200,38 @@ async function main() {
       return;
     }
     await page.getByRole("button", { name: "Add participant" }).click();
+    if (process.env.ARENA_UI_FOCUS === "subscription-tools") {
+      const dialog=page.getByRole('dialog');
+      await dialog.getByLabel('Provider', {exact:true}).selectOption('codex');
+      await dialog.locator('[name=id]').fill('browser-cli');
+      await dialog.getByLabel('Model ID or CLI alias').fill('fixture-model');
+      const tools=dialog.getByLabel('Let the CLI use its own tools', {exact:true});
+      const effort=dialog.getByLabel('Reasoning effort', {exact:true});
+      assert(!await tools.isChecked());
+      assert(!await effort.evaluate(node=>node.required));
+      await tools.check();
+      assert(await effort.evaluate(node=>node.required));
+      assert(!await effort.evaluate(node=>node.checkValidity()));
+      await effort.selectOption('high');
+      const saved=page.waitForResponse(r=>r.url().endsWith('/api/participant')&&r.ok());
+      await dialog.getByRole('button',{name:'Save participant',exact:true}).click();
+      assert.deepEqual((await saved).request().postDataJSON().spec.parameters,{reasoning_effort:'high',cli_tools:true});
+      const card=page.locator('.profile-card').filter({has:page.locator('.card-title[data-id="browser-cli"]')});
+      assert.match(await card.innerText(),/CLI tools\s+Allowed/);
+      await card.getByRole('button',{name:'Configure',exact:true}).click();
+      assert(await tools.isChecked());
+      assert.equal(await effort.inputValue(),'high');
+      assert(await effort.evaluate(node=>node.required));
+      await tools.uncheck();
+      assert(!await effort.evaluate(node=>node.required));
+      await effort.selectOption('');
+      const resaved=page.waitForResponse(r=>r.url().endsWith('/api/participant')&&r.ok());
+      await dialog.getByRole('button',{name:'Save participant',exact:true}).click();
+      assert.deepEqual((await resaved).request().postDataJSON().spec.parameters,{});
+      assert.deepEqual(errors,[]);
+      console.log('Browser checks passed: CLI tool preference, required explicit effort, saved settings and participant summary.');
+      return;
+    }
     if (process.env.ARENA_UI_FOCUS === "anthropic-effort") {
       const dialog = page.getByRole("dialog");
       await dialog.getByLabel("Provider", { exact: true }).selectOption("anthropic");
@@ -1810,9 +1842,13 @@ async function main() {
     await page.locator("[name=compare-run][value=two]").check();
     await page.getByRole("button", { name: "Compare selected runs" }).click();
     await page.getByRole("heading", { name: "Comparison group 1" }).waitFor();
-    assert(
-      (await page.locator("#comparison-result").innerText()).includes("60%"),
-    );
+    assert.match(await page.locator('.compare-scores').innerText(), /40%/);
+    assert.match(await page.locator('.compare-scores').innerText(), /80%/);
+    assert.match(await page.locator('.compare-scores').innerText(), /\+40 pp/);
+    const pooled=page.locator('details').filter({has:page.locator('summary', {hasText:'Pooled scores & resource totals'})});
+    await pooled.locator(':scope > summary').click();
+    assert.match(await pooled.innerText(), /60%/);
+    await pooled.locator(':scope > summary').click();
     await page.screenshot({
       path: path.join(artifacts, "comparison.png"),
       fullPage: true,

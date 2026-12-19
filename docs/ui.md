@@ -295,7 +295,7 @@ columns in detail tables can be sorted. Small matrices fit the available width;
 large matrices scroll within their own container. Full model names are available
 from abbreviated headers.
 
-**More → Appearance** switches the benchmark page between **Ink & copper**,
+**More → Appearance** switches the interface between **Ink & copper**,
 **Forest & chalk**, and **Graphite & iris**. This browser remembers the choice.
 Model identities and win/loss colors remain stable across palettes; use
 **More → Chart settings** to customize model colors separately.
@@ -326,7 +326,22 @@ Matrix cells show score and wins / draws / losses from the row model's perspecti
 
 Cost and tokens describe preparation of the selected versions regardless of match category. Reported tokens are counted even at zero prices and without limits; missing usage remains unknown or is marked partial. Mock participants have no LLM tokens. Replay legends identify the models by side and color.
 
-**Compare results** averages fixed-opponent scores with equal weight per complete
+**Compare** starts with a searchable run list. Search by name or ID, filter by
+run type, then select runs individually or use **Select shown**. Filtering keeps
+the selection; selected runs can also be removed from the chips below the list.
+The picker folds after **Compare selected runs**, and reopens for changes. A
+selection-change notice marks results that need to be updated.
+
+Each compatible group shows per-run scores beside a **Reference run**, initially
+the oldest run in that group. Change the reference to read signed differences in
+percentage points (pp): 80% versus 40% is **+40 pp**. Model settings, round and
+track stay distinct. Missing or incomplete scores show a dash, never zero; no
+difference is shown when the reference score is missing. On narrow screens the
+table scrolls horizontally while model labels remain visible. Run headers sort
+rows by that run's score. History charts, pooled scores/resources, protocol and
+individual observations are available in the disclosures below each group.
+
+**Compare** averages fixed-opponent scores with equal weight per complete
 conversation. Incomplete conversations are counted separately. Runs group only
 when scenario, final seeds, opponent sources, preparation budgets and corpus,
 scientific engine identity and mock/real mode match. Model parameters are part
@@ -353,6 +368,15 @@ for browser checks. Those are development dependencies only.
 `runs/ui-browser`. `ARENA_BROWSER_EXECUTABLE` selects an installed Chromium.
 `node scripts/test-charts.cjs` checks chart resizing, filters, legends, analysis
 disclosures, sparse data and PNG exports; its captures go to `runs/chart-browser`.
+`node scripts/test-comparison.cjs` checks run selection, reference differences,
+missing scores, protocol/configuration separation, exports and narrow layouts;
+its synthetic captures go to `runs/comparison-browser`.
+`ARENA_UI_FOCUS=subscription-tools node scripts/test-ui.cjs` checks the CLI-tool
+toggle, explicit reasoning requirement, saved settings and participant summary
+without calling a subscription CLI.
+`node scripts/capture-readme.cjs` refreshes all images in `docs/assets/screenshots`
+using `scripts/readme-browser-fixture.py`. This disposable demo has synthetic
+conversations, scores and replay events; it makes no provider or engine calls.
 `ARENA_UI_LIVE_ENGINE=1` also launches and monitors a mock competition with the real engine.
 
 ### Summons and example combat

@@ -1,22 +1,5 @@
 /* Benchmark monitoring: a compact run header, then the comparative evidence. */
-body[data-view=run] {
-  --bg: #f3f1ec;
-  --paper: #fff;
-  --ink: #243b4a;
-  --muted: #526773;
-  --blue: #9c4527;
-  --blue-soft: #f7e8df;
-  --focus: #9c4527;
-  --border: #d7dddf;
-  --control-border: #778b92;
-  --surface-subtle: #edf1f3;
-  --run-band: #233e50;
-  --run-band-ink: #faf6ef;
-  --run-band-muted: #c9d6dd;
-  --run-band-line: #819ba9;
-  --run-lead: #f8efe5;
-}
-body[data-view=run][data-run-palette=forest] {
+body[data-run-palette=forest] {
   --bg: #edf2ed;
   --ink: #233c34;
   --muted: #51685b;
@@ -31,7 +14,7 @@ body[data-view=run][data-run-palette=forest] {
   --run-band-line: #83a593;
   --run-lead: #eaf3df;
 }
-body[data-view=run][data-run-palette=graphite] {
+body[data-run-palette=graphite] {
   --bg: #f0eef3;
   --ink: #343344;
   --muted: #635e73;

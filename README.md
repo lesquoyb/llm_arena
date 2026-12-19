@@ -152,11 +152,17 @@ inventory of every file.
 
 ## Interface tour
 
-The screenshots below come from a local demo with the two built-in mock
-participants (scripted, not real LLMs) on the Simple duel scenario: 2
-repetitions and 3 rounds. The fights are real engine fights.
+The screenshots below use a deterministic UI demo with the two built-in mock
+profiles, the Simple duel scenario, 2 repetitions and 3 rounds. Conversations,
+scores and replay events are synthetic illustrations, not benchmark measurements.
+Generating this tour makes no model calls and does not run the game engine.
 
-### Set up participants and a competition
+### Set up participants and a benchmark
+
+Reusable profiles list each participant's provider, reasoning settings, prices
+and connection status. Search or group them before choosing a benchmark line-up.
+
+<p align="center"><img src="docs/assets/screenshots/participants.png" alt="Participant profiles in the ink and copper interface" width="820"></p>
 
 Add a model by choosing its provider, API key variable and exact model ID.
 **Load models** lists the models available to your key. Prices are entered in
@@ -164,11 +170,13 @@ USD per million tokens.
 
 <p align="center"><img src="docs/assets/screenshots/add-participant.png" alt="New participant dialog with provider, API key and model fields" width="520"></p>
 
-The competition form groups participants and rounds, the scenario preset, the
-match rules and optional limits. **Calculate schedule** previews the number of
-fights before anything runs. Saving does not call any API.
+The benchmark sheet puts participants, scenario, repetitions and rounds first.
+Less frequent controls live under **Advanced settings**. **Review & launch**
+saves the configuration and opens its launch summary directly; **Start benchmark**
+starts the run after any required spending confirmation. **Save configuration**
+keeps settings for later. Saving and reviewing make no model calls.
 
-<p align="center"><img src="docs/assets/screenshots/new-competition.png" alt="New competition form" width="820"></p>
+<p align="center"><img src="docs/assets/screenshots/new-competition.png" alt="Benchmark creation sheet with participants, scenario and launch actions" width="820"></p>
 
 Character sheets follow the official capital rules: moving a stat slider shows
 its capital cost and the remaining budget. Weapons, chips and components are
@@ -180,8 +188,8 @@ chosen from the pinned game catalog.
 
 **Conversations** shows every message exchanged with a model: the briefing,
 each tool request and its result, token usage, cost and the exact raw request
-and response. Here the mock participant saves a file, runs `analyze`, receives
-`invalid`, and then repairs its code.
+and response. The illustrative transcript below includes a file write, an
+`analyze` diagnostic marked `invalid`, and a corrected source file.
 
 <p align="center"><img src="docs/assets/screenshots/conversation.png" alt="Recorded conversation with tool calls and results" width="820"></p>
 
@@ -200,8 +208,9 @@ events, followed by detailed statistics (operations, damage, moves, errors).
 
 ### Read the results
 
-**Summary** ranks models against each other and shows how scores change
-across rounds, with feedback and no-feedback tracks drawn separately.
+**Summary** leads with ranking, progression by round and head-to-head results.
+For model-generated strategies, feedback and no-feedback tracks can be inspected
+separately. Built-in strategies keep the same code across rounds.
 
 <p align="center"><img src="docs/assets/screenshots/ranking-evolution.png" alt="Model ranking and evolution across rounds" width="820"></p>
 
@@ -215,6 +224,11 @@ The **match matrix** gives head-to-head results. Each cell opens the
 corresponding fights.
 
 <p align="center"><img src="docs/assets/screenshots/matrix.png" alt="Head-to-head match matrix" width="820"></p>
+
+The interface uses the **Ink & copper** palette throughout. **More → Appearance**
+also offers Forest & chalk and Graphite & iris; the browser remembers the choice.
+Run `node scripts/capture-readme.cjs` with the [browser tooling](docs/ui.md#development-and-updates)
+installed to regenerate every screenshot from the same disposable demo.
 
 Other views cover live activity during a run, errors and incidents,
 performance against resources (cost, time, tool calls), variation between
