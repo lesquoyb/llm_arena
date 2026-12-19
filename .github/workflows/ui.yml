@@ -25,9 +25,13 @@ jobs:
           node .arena/browser-tests/node_modules/playwright/cli.js install --with-deps chromium
       - name: Exercise the browser interface with synthetic archives
         run: node scripts/test-ui.cjs
+      - name: Check chart exploration, responsiveness and exports
+        run: node scripts/test-charts.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: arena-ui-browser-evidence
-          path: runs/ui-browser/
+          path: |
+            runs/ui-browser/
+            runs/chart-browser/
           if-no-files-found: warn

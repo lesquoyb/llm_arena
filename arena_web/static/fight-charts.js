@@ -48,14 +48,14 @@ function fightLengthCard(scopeSettings=overviewSettings()) {
     body=models.length?`<p class="muted">Each fight counts once for each model on its sides.</p><div class="length-rows">${models.map(row=>lengthRow(participantName(row.model),row.total,value,classes,row.model,overviewColor(row.model))).join('')}</div>`:'<div class="overview-empty">No completed fights in this selection.</div>';
   } else body=lengthHistogram(overall,value,classes);
   const legend=`<div class="overview-legend">${LENGTH_CLASSES.filter(([key])=>classes.includes(key)).map(([key,label,color])=>`<span><i style="background:${color}"></i>${label}</span>`).join('')}</div>`;
-  return `<section class="overview-card" id="fight-lengths">${head}<p class="muted">Turns per completed fight in the selected category${focus?` for ${e(participantName(focus))}`:''}. Draws at the turn limit often mean neither strategy ever attacked; they dominate engine time.</p>${filters}${kpis}${body}${legend}</section>`;
+  return `<section class="overview-card" id="fight-lengths">${head}<p class="chart-note">Turns per completed fight in the selected category${focus?` for ${e(participantName(focus))}`:''}.</p>${filters}${kpis}${body}${legend}</section>`;
 }
 function shareOf(total,key) {return total.fights?(total.byClass[key]?.fights||0)/total.fights:0;}
 function lengthHistogram(total,value,classes) {
-  const W=900,H=230,L=52,R=12,T=14,B=190,bins=value.bins,width=(W-L-R)/bins;
+  const W=chartPlotWidth($('#fight-lengths'),480),H=260,L=52,R=20,T=14,B=212,bins=value.bins,width=(W-L-R)/bins;
   const stacks=Array.from({length:bins},(_,index)=>classes.reduce((n,key)=>n+total.counts[key][index],0));
   const max=Math.max(1,...stacks),y=v=>B-(B-T)*v/max;
-  const ticks=[0,.25,.5,.75,1].map(v=>Math.round(v*max));
+  const ticks=[...new Set([0,.25,.5,.75,1].map(v=>Math.round(v*max)))];
   let bars='';
   for(let index=0;index<bins;index++) {
     let base=0;
@@ -69,7 +69,7 @@ function lengthHistogram(total,value,classes) {
     }
   }
   const xTicks=[0,.25,.5,.75,1].map(v=>Math.round(v*(bins-1)));
-  return `<div class="evolution-scroll"><svg class="length-histogram" viewBox="0 0 ${W} ${H}" role="img" aria-label="Distribution of fight lengths in turns">${ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#e0e7e4"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join('')}${bars}${xTicks.map(index=>`<text x="${L+(index+.5)*width}" y="${B+18}" text-anchor="middle">${fmt(index*value.bin_width)}</text>`).join('')}<text x="${(L+W-R)/2}" y="${H-4}" text-anchor="middle">Turns</text></svg></div>`;
+  return `<div class="evolution-scroll"><svg class="length-histogram" data-plot-width="${W}" style="width:${W}px;min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Distribution of fight lengths in turns">${ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#e0e7e4"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join('')}${bars}${xTicks.map(index=>`<text x="${L+(index+.5)*width}" y="${B+18}" text-anchor="middle">${fmt(index*value.bin_width)}</text>`).join('')}<text x="${(L+W-R)/2}" y="${H-4}" text-anchor="middle">Turns</text></svg></div>`;
 }
 function lengthRow(label,total,value,classes,model,color) {
   const bins=value.bins,stacks=Array.from({length:bins},(_,index)=>classes.reduce((n,key)=>n+total.counts[key][index],0));

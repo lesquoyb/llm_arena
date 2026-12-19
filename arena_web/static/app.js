@@ -58,10 +58,47 @@ function showChartHover(target,event) {
 for(const name of ['pointerover','focusin'])document.addEventListener(name,event=>{
   const target=event.target.closest?.('[data-chart-model]');if(target)showChartHover(target,event.type==='focusin'?null:event);
 });
+document.addEventListener('click',event=>{
+  const mark=event.target.closest?.('svg [data-chart-label]');
+  if(mark && !mark.closest('a'))showChartHover(mark);
+});
 for(const name of ['pointerout','focusout'])document.addEventListener(name,event=>{
   const target=event.target.closest?.('[data-chart-model]');if(target&&!target.contains(event.relatedTarget))clearChartHover();
 });
 const hiddenChartModels=new Map();
+function chartMethod(content, label='How to read this chart') {
+  return `<details class="chart-method"><summary>${e(label)}</summary><div>${content}</div></details>`;
+}
+function chartPlotWidth(node, minimum=320) {
+  const style=node?.clientWidth?getComputedStyle(node):null;
+  const available=node?.clientWidth-(parseFloat(style?.paddingLeft)||0)-(parseFloat(style?.paddingRight)||0);
+  return Math.max(minimum,Math.min(1400,Math.round(available||Math.min(960,innerWidth-(innerWidth>780?300:64)))));
+}
+function fitVisibleChartPlots() {
+  for(const matrix of $$('.overview-matrix-wrap')) {
+    const hint=matrix.nextElementSibling;
+    if(hint?.matches('.chart-scroll-hint'))hint.hidden=matrix.scrollWidth<=matrix.clientWidth+1;
+  }
+  const evolution=$('#overview-evolution-chart');
+  if(evolution?.checkVisibility() && S.detail) {
+    const svg=$('svg[data-plot-width]',evolution);
+    if(svg && Number(svg.dataset.plotWidth)!==chartPlotWidth(evolution))
+      LiveDOM.update(evolution,overviewEvolutionLines(overviewData(S.detail)));
+  }
+  for(const node of $$('[id$="-resource-chart"]')) {
+    const svg=$('svg[data-plot-width]',node);
+    if(svg && node.checkVisibility() && Number(svg.dataset.plotWidth)!==chartPlotWidth(node,340))
+      LiveDOM.update(node,renderResourceChart(node.id.replace('-resource-chart','')));
+  }
+  const lengths=$('#fight-lengths');
+  const histogram=lengths && $('svg[data-plot-width]',lengths);
+  if(histogram && lengths.checkVisibility() && Number(histogram.dataset.plotWidth)!==chartPlotWidth(lengths,480))
+    LiveDOM.replace(lengths,fightLengthCard());
+}
+document.addEventListener('toggle',event=>{
+  if(event.target.matches?.('details.analysis-disclosure') && event.target.open)
+    requestAnimationFrame(applyChartVisibility);
+},true);
 function groupedBarSlot(band, count, index) {
   if(count===1)return {width:band-6,offset:3};
   const width=Math.floor((band-4)/2);
@@ -83,9 +120,7 @@ function compactGroupedBars(scope, {forExport=false}={}) {
       groups.get(chartModel).push(bar);
     }
     const L=Number(svg.dataset.barLeft),R=Number(svg.dataset.barRight),gap=24;
-    const comfortableWidth=Math.max(440,L+R+labels.length*(Math.max(85,models.size*28)+gap));
-    const available=forExport?0:Math.max(320,Math.min(1200,comfortableWidth,
-      svg.parentElement.clientWidth||Number(svg.dataset.barAvailable)));
+    const available=forExport?0:chartPlotWidth(svg.parentElement);
     const band=forExport?24:Math.max(12,Math.min(22,Math.floor((available-L-R-labels.length*gap)/(Math.max(1,labels.length)*Math.max(1,models.size)))));
     const modelCount=forExport?Math.max(0,...[...rounds.values()].map(groups=>groups.size)):models.size;
     const W=Math.max(forExport?220:available,L+R+labels.length*(Math.max(60,modelCount*band)+gap));
@@ -115,6 +150,7 @@ function compactGroupedBars(scope, {forExport=false}={}) {
   return exportWidth;
 }
 function applyChartVisibility() {
+  fitVisibleChartPlots();
   for(const scope of document.querySelectorAll('[data-chart-key]')) {
     const hidden=hiddenChartModels.get(scope.dataset.chartKey)||new Set();
     for(const item of scope.querySelectorAll('[data-chart-model]')) {
@@ -1121,20 +1157,22 @@ function workspaceStage(stage) {
   const match=stage.match(/g(\d+)-(tournament|panel)/);
   return match?`Round ${Number(match[1])+1}`:stage;
 }
-function resourceScatter(points, metric='size', order) {
-  const labels={size:'Model size (B parameters)',cost:'Mean preparation cost ($ / strategy)',time:'Mean preparation time (minutes / strategy)',tools:'Mean tool calls / strategy',tests:'Mean preparation fights / strategy',replays:'Mean replay read calls / strategy'};
-  const eligible=points.filter(p=>!['cost','time','tools','tests','replays'].includes(metric)||!p.reference);
-  const valid=orderCandidates(eligible.filter(p=>p.score!=null && Number.isFinite(p[metric]) && p[metric]>=0 && (metric!=='size'||p[metric]>0)),p=>p.model||p.label,undefined,order);
-  if(!valid.length)return `<p class="muted">${metric==='size'?'No model sizes recorded for this selection. Set the optional size in Participants.':'No complete measurements for this selection.'}</p>`;
-  const W=760,H=260,L=56,R=728,T=20,B=208,max=Math.max(...valid.map(p=>p[metric]))*1.1||1;
+function resourceScatter(points, metric='cost', order, plotWidth=340) {
+  const labels={size:'Model size (B parameters)',cost:'Mean preparation cost ($ / strategy)',time:'Mean preparation time (minutes / strategy)',tools:'Mean tool calls / strategy',tests:'Mean preparation fights / strategy',replays:'Mean replay reads / strategy',ops:'Engine operations / turn (thousands)',lines:'Mean lines of code'};
+  const eligible=points.filter(p=>RESOURCE_INTRINSIC.has(metric)||!p.reference);
+  const valid=orderCandidates(eligible.filter(p=>p.score!=null&&Number.isFinite(p[metric])&&p[metric]>=0&&(metric!=='size'||p[metric]>0)),p=>p.model||p.label,undefined,order);
+  if(!valid.length)return `<div class="overview-empty">${metric==='size'?'No model sizes recorded for this selection. Set the optional size in Participants.':'No complete measurements for this selection.'}</div>`;
+  const W=plotWidth,H=300,L=52,R=W-20,T=18,B=244,max=Math.max(...valid.map(p=>p[metric]))*1.1||1;
   const x=v=>L+(R-L)*v/max,y=v=>B-(B-T)*v;
-  return `<svg class="resource-scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score versus ${e(labels[metric])}">
-    ${[0,.5,1].map(v=>`<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="#e0e7e4"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v*100}%</text>`).join('')}
-    ${[0,.25,.5,.75,1].map(v=>`<text x="${x(v*max)}" y="${B+20}" text-anchor="middle">${fmt(v*max,metric==='cost'?4:2)}</text>`).join('')}
-    <text x="${(L+R)/2}" y="${H-5}" text-anchor="middle">${e(labels[metric])}</text>
-    ${valid.map((p,i)=>`<circle cx="${x(p[metric])}" cy="${y(p.score)}" r="6" fill="${p.color||seriesColor(i)}" stroke="white" stroke-width="1.5" tabindex="0" data-chart-model="${e(p.model||p.label)}" data-chart-label="${e(resourcePointLabel(p,metric))}"/>`).join('')}</svg>
-    <div class="chart-legend">${valid.map((p,i)=>`<span tabindex="0" data-chart-model="${e(p.model||p.label)}"><i class="dot" style="background:${p.color||seriesColor(i)}"></i>${e(resourcePointLabel(p,metric))}</span>`).join('')}</div>
-    ${valid.length<eligible.length?`<p class="muted">${eligible.length-valid.length} entries with missing measurements excluded from this chart.</p>`:''}`;
+  const tickCount=W<500?2:4;
+  const digits=metric==='cost'?Math.min(10,Math.max(2,1-Math.floor(Math.log10(max)))):2;
+  return `<div class="evolution-scroll" role="region" aria-label="Score and resource comparison" tabindex="0"><svg class="resource-scatter" data-plot-width="${plotWidth}" style="width:${W}px;min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score versus ${e(labels[metric])}">
+    ${[0,.25,.5,.75,1].map(v=>`<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="#dfe7e4"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v*100}%</text>`).join('')}
+    ${Array.from({length:tickCount+1},(_,i)=>i/tickCount).map(v=>`<text x="${x(v*max)}" y="${B+20}" text-anchor="middle">${fmt(v*max,digits)}</text>`).join('')}
+    <text x="${(L+R)/2}" y="${H-8}" text-anchor="middle">${e(labels[metric])}</text>
+    ${valid.map((p,i)=>`<circle cx="${x(p[metric])}" cy="${y(p.score)}" r="6" fill="${p.color||seriesColor(i)}" stroke="white" stroke-width="1.5" tabindex="0" aria-label="${e(resourcePointLabel(p,metric))}" data-chart-model="${e(p.model||p.label)}" data-chart-label="${e(resourcePointLabel(p,metric))}"/>`).join('')}</svg></div>
+    <div class="chart-legend">${valid.map((p,i)=>`<span tabindex="0" data-chart-model="${e(p.model||p.label)}" data-chart-label="${e(resourcePointLabel(p,metric))}"><i class="dot" style="background:${p.color||seriesColor(i)}"></i>${e(p.label)}</span>`).join('')}</div>
+    ${valid.length<eligible.length?`<p class="chart-note">${countLabel(eligible.length-valid.length,'entry','entries')} with missing measurements excluded from this chart.</p>`:''}`;
 }
 const RESOURCE_LABELS={size:'Size (B)',cost:'Mean cost ($)',time:'Mean time (min)',tools:'Mean tool calls',tests:'Mean preparation fights',replays:'Mean replay reads',ops:'Engine operations / turn (k)',lines:'Lines of code'};
 const RESOURCE_UNITS={size:'B parameters',cost:'$',time:'minute',tools:'tool call',tests:'preparation fight',replays:'replay read',ops:'k operations per turn',lines:'line of code'};
@@ -1176,16 +1214,16 @@ function resourceBars(points,metric,order) {
   }).join('')}</div><div class="chart-legend">${[...new Map(rows.map(row=>[row.model||row.label,row])).values()].map(row=>`<span tabindex="0" data-chart-model="${e(row.model||row.label)}"><i class="dot" style="background:${row.color}"></i>${e(row.model||row.label)}</span>`).join('')}</div>${rows.length<eligible.length?`<small>${eligible.length-rows.length} entries with missing or zero resource measurements excluded; division by zero is undefined.</small>`:''}`;
 }
 function renderResourceChart(context) {
-  const points=S.resourcePoints?.[context]||[],metric=S.resourceMetric||'tools';
+  const points=S.resourcePoints?.[context]||[],metric=S.resourceMetric||'cost';
   const order=context==='workspace'?S.workspaceResourceOrder:undefined;
-  return S.resourceView==='points'?resourceScatter(points,metric,order):resourceBars(points,metric,order);
+  return S.resourceView==='bars'?resourceBars(points,metric,order):resourceScatter(points,metric,order,chartPlotWidth($('#'+context+'-resource-chart'),340));
 }
 function resourcePanel(points, context) {
   const names=[...new Set(points.map(p=>p.model||p.label))].sort();
   points=points.map(p=>({...p,color:p.color||seriesColor(names.indexOf(p.model||p.label))}));
   S.resourcePoints ||= {};S.resourcePoints[context]=points;
-  const metric=S.resourceMetric||'tools';
-  return `<div class="resource-chart" data-chart-key="resource:${e(context)}:${e(context==='workspace'?S.workspace:S.run)}"><div class="overview-section-head"><h3>Performance vs resources</h3><div class="chart-controls">${chartActions()}<label class="field">Display<select data-resource-view="${context}" aria-label="Resource chart display"><option value="bars" ${S.resourceView!=='points'?'selected':''}>Bars</option><option value="points" ${S.resourceView==='points'?'selected':''}>Points</option></select></label><label class="field">Compare by<select data-resource-axis="${context}">${[['size','Model size'],['cost','Preparation cost'],['time','Preparation time'],['tools','Tool calls'],['tests','Preparation fights'],['replays','Replay reads'],['ops','Engine operations / turn'],['lines','Lines of code']].map(([id,name])=>`<option value="${id}" ${id===metric?'selected':''}>${name}</option>`).join('')}</select></label></div></div><div id="${context}-resource-chart">${renderResourceChart(context)}</div><p class="muted">Tool calls include failures. Preparation fights count both starting sides. Replay reads include pagination. Engine operations come from the fights of this selection; lines of code exclude blanks and comments.</p></div>`;
+  const metric=S.resourceMetric||'cost';
+  return `<div class="resource-chart" data-chart-key="resource:${e(context)}:${e(context==='workspace'?S.workspace:S.run)}"><div class="overview-section-head"><h3>Performance vs resources</h3><div class="chart-controls">${chartActions()}<label class="field">Display<select data-resource-view="${context}" aria-label="Resource chart display"><option value="bars" ${S.resourceView==='bars'?'selected':''}>Efficiency bars</option><option value="points" ${S.resourceView!=='bars'?'selected':''}>Score vs resource</option></select></label><label class="field">Compare by<select data-resource-axis="${context}">${[['size','Model size'],['cost','Preparation cost'],['time','Preparation time'],['tools','Tool calls'],['tests','Preparation fights'],['replays','Replay reads'],['ops','Engine operations / turn'],['lines','Lines of code']].map(([id,name])=>`<option value="${id}" ${id===metric?'selected':''}>${name}</option>`).join('')}</select></label></div></div><div id="${context}-resource-chart">${renderResourceChart(context)}</div>${chartMethod("<p>Tool calls include failures. Preparation fights count both starting sides. Replay reads include pagination. Engine operations come from the fights of this selection; lines of code exclude blanks and comments.</p>","Resource measures")}</div>`;
 }
 function overviewModelSize(d, id) {
   const pinned=d.model_metadata?.[id]?.model_size_billion;
@@ -2961,10 +2999,20 @@ function overviewFilters(d,data) {
   return `<div class="overview-filters" role="group" aria-label="Chart options">${references}<label>Matches<select data-overview-filter="source" aria-label="Overview matches" ${referenceView?'disabled':''}>${options([['competition','Tournament'],['evaluation','Fixed baseline (unscored)'],['progression','Previous-round comparisons (unscored)']],source)}</select></label><label>Matrix grouping<select data-overview-filter="matrix" aria-label="Matrix grouping">${options([['models','By model'],['versions','By strategy version']],data.scope.matrix||'models')}</select></label><span class="overview-scope">${fmt(fightCount(data.selected))} fights · ${data.models.length} candidates</span></div>`;
 }
 
-function chartFullScreenButton() {return btn(document.fullscreenElement||$('.chart-expanded')?'Exit full screen':'Full screen','expand-chart');}
-function chartActions() {
-  return `<div class="chart-actions">${chartFullScreenButton()}${btn('Export PNG','export-chart')}</div>`;
+function chartAction(label, action, path) {
+  return `<button type="button" class="button chart-action" data-action="${action}" aria-label="${e(label)}" title="${e(label)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">${path}</svg></button>`;
 }
+function chartFullScreenButton() {
+  const label=document.fullscreenElement||$('.chart-expanded')?'Exit full screen':'Full screen';
+  return chartAction(label,'expand-chart','<path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/>');
+}
+function chartActions() {
+  return `<div class="chart-actions" role="group" aria-label="Chart actions">${chartFullScreenButton()}${chartAction('Export PNG','export-chart','<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>')}</div>`;
+}
+function labelFullscreenButton(button,label) {
+  button.setAttribute('aria-label',label);button.title=label;
+}
+
 function competitionChartContext(detail, run) {
   const config=detail.metadata.config;
   const name=chartRunName(run)||config?.name||detail.metadata.manifest?.name;
@@ -2986,7 +3034,7 @@ async function downloadChart(node) {
     chart.querySelector('#overview-evolution-chart')?'Scores by round':heading||'Arena chart';
   if(chart.querySelector('.overview-ranking')||chart.classList.contains('workspace-chart'))title='Overall match score';
   if(chart.classList.contains('resource-chart')) {
-    const metric=S.resourceMetric||'tools';
+    const metric=S.resourceMetric||'cost';
     title=chart.querySelector('.resource-bar-list')?`Match score per ${metric==='cost'?'US dollar':RESOURCE_UNITS[metric]}`:
       `Match score vs. ${RESOURCE_LABELS[metric].toLowerCase()}`;
   }
@@ -3062,27 +3110,37 @@ async function toggleChartFullScreen(node) {
   const chart=node.closest('.resource-chart,.overview-card,.comparison-chart,.workspace-chart,.conversation-panel');
   if(document.fullscreenElement){await document.exitFullscreen();return;}
   if(!chart)return;
-  if(chart.classList.contains('chart-expanded')){chart.classList.remove('chart-expanded');document.body.classList.remove('chart-focus-open');node.textContent='Full screen';return;}
+  if(chart.classList.contains('chart-expanded')){chart.classList.remove('chart-expanded');document.body.classList.remove('chart-focus-open');labelFullscreenButton(node,'Full screen');requestAnimationFrame(applyChartVisibility);return;}
   try {if(chart.requestFullscreen){await chart.requestFullscreen();return;}} catch(error) { /* Use in-page focus when fullscreen is unavailable. */ }
-  chart.classList.add('chart-expanded');document.body.classList.add('chart-focus-open');node.textContent='Exit full screen';
+  chart.classList.add('chart-expanded');document.body.classList.add('chart-focus-open');labelFullscreenButton(node,'Exit full screen');requestAnimationFrame(applyChartVisibility);
 }
 document.addEventListener('fullscreenchange',()=>{
-  for(const button of $$('[data-action="expand-chart"]'))button.textContent=document.fullscreenElement?'Exit full screen':'Full screen';
+  for(const button of $$('[data-action="expand-chart"]'))labelFullscreenButton(button,document.fullscreenElement?'Exit full screen':'Full screen');
+  requestAnimationFrame(applyChartVisibility);
 });
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'){for(const chart of $$('.chart-expanded'))chart.classList.remove('chart-expanded');document.body.classList.remove('chart-focus-open');if(!document.fullscreenElement)for(const button of $$('[data-action="expand-chart"]'))button.textContent='Full screen';}
+  if(event.key!=='Escape')return;
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  for(const chart of $$('.chart-expanded'))chart.classList.remove('chart-expanded');
+  document.body.classList.remove('chart-focus-open');
+  if(!document.fullscreenElement)for(const button of $$('[data-action="expand-chart"]'))labelFullscreenButton(button,'Full screen');
+  requestAnimationFrame(applyChartVisibility);
 });
 function referenceLabel(id) {
   return String(id).replace(/@[a-f0-9]{12}$/, '');
 }
 function overviewRanking(data) {
-  if (!data.models.length)
-    return '<div class="overview-empty">No scored matches in this selection.</div>';
+  if (!data.models.length)return '<div class="overview-empty">No scored matches in this selection.</div>';
   const resultLink=(row,outcome,value)=>`<a href="#${query({view:'run',run:S.run,tab:'matches',...scopeURL(),kind:data.scope.source,entrant_model:row.model,round:data.scope.round,outcome,scored:'1',exclude_same_model:data.scope.source==='progression'?undefined:'1'})}">${value}</a>`;
   const compact=data.scope.compactRanking;
-  const subtitle=compact?'':`<p class="muted">${data.scope.source==='references'?'Scores combine tournament fights and fights against evaluation references.':data.scope.source==='progression'?'Against previous-round versions, including the same model.':'Against other models only.'} Click a result to inspect its fights. Counts are appearances across selected submitted versions: fixed references have fewer repetitions. Cache reuse counts as a completed scheduled fight.</p>`;
-  return `${subtitle}<ol class="overview-ranking${compact?' compact':''}">${data.models.map((r,i) => `<li><span class="overview-rank">${i + 1}</span><div class="overview-rank-body"><div><strong title="${e(r.model)}">${e(participantName(r.model))}</strong><span>${resultLink(r,"completed",pct(r.score))}</span></div><div class="overview-bar"><span style="width:${100 * (r.score || 0)}%;background:${overviewColor(r.model)}"></span></div>${compact?'':`<small title="Tournament fights count for both sides. Same-model fights are excluded. Fixed references have one sample; generated participants include repetitions. Cache reuse still counts every scheduled fight.">${resultLink(r,"win",r.wins+"W")} · ${resultLink(r,"draw",r.draws+"D")} · ${resultLink(r,"loss",r.losses+"L")}${r.failures ? ` · ${resultLink(r,"failure",r.failures+" failed")}` : ""} · ${fmt(r.completed)} fights · ${referenceLabel(r.model)!==r.model?"fixed reference":`${data.sessions.filter(session=>session.model===r.model&&session.submission).length} submitted strategies`}${data.selected.some(v=>v.entries.some(item=>item.model===r.model)&&v.match.result.reference_cache?.hit)?" · includes cached fights":""}</small>`}</div></li>`).join("")}</ol>`;
+  const methodology=`<p>${data.scope.source==='references'?'Scores combine tournament fights and fights against evaluation references.':data.scope.source==='progression'?'Against previous-round versions, including the same model.':'Against other models only.'} Click a result to inspect its fights. Counts are appearances across selected submitted versions: fixed references have fewer repetitions. Cache reuse counts as a completed scheduled fight. Score = (wins + ½ draws) ÷ completed fights.</p>`;
+  return `<ol class="overview-ranking${compact?' compact':''}">${data.models.map((r,i)=>{
+    const versions=new Set(data.selected.filter(v=>v.match.result.status==='completed').flatMap(v=>v.entries.filter(item=>item.model===r.model).map(item=>item.id))).size;
+    const rank=r.score==null?'—':data.models.findIndex(row=>row.score===r.score)+1;
+    return `<li><span class="overview-rank">${rank}</span><div class="overview-rank-body"><div><strong title="${e(r.model)}">${overviewSwatch(overviewColor(r.model))}${e(participantName(r.model))}</strong><span>${resultLink(r,'completed',pct(r.score))}</span></div><div class="overview-bar"><span style="width:${100*(r.score||0)}%;background:${overviewColor(r.model)}"></span></div><div class="rank-evidence"><span>${fmt(r.completed)} fights</span><span>${countLabel(versions,'strategy version')}</span></div><small class="rank-outcomes">${resultLink(r,'win',r.wins+'W')} · ${resultLink(r,'draw',r.draws+'D')} · ${resultLink(r,'loss',r.losses+'L')}${r.failures?` · ${resultLink(r,'failure',r.failures+' failed')}`:''}${data.selected.some(v=>v.entries.some(item=>item.model===r.model)&&v.match.result.reference_cache?.hit)?' · includes cached fights':''}</small></div></li>`;
+  }).join('')}</ol><p class="chart-note">Small score gaps need context: compare fight counts and <button class="text-action" data-action="show-analysis" data-analysis="analysis-variability">repetition variability</button>.</p>${chartMethod(methodology,'Scoring & counting fights')}`;
 }
+
 // A fixed light-to-dark ladder, independent of measured scores and entrant order.
 const REFERENCE_COLORS = new Map([
   ['passive','#93cda0'],
@@ -3141,16 +3199,22 @@ function referenceSwatch(model) {
   const color=overviewColor(model);
   return overviewPalette.references?.has(model) ? overviewSwatch(color) : '';
 }
+function overviewEvolutionMode(data) {
+  const selected=overviewSettings().evolution;
+  if(selected==='bars'||selected==='lines')return selected;
+  return new Set(data.history.map(row=>row.generation)).size>3||new Set(data.history.map(row=>row.model)).size>4?'lines':'bars';
+}
 function overviewEvolution(data) {
-  const mode=overviewSettings().evolution||'bars';
+  const selectedMode=overviewSettings().evolution||'auto';
+  const mode=overviewEvolutionMode(data);
   const matches={
     competition:'Tournament fights between different models. Fights between repetitions of the same model are excluded here.',
     references:'Tournament fights between different models plus fights against the selected evaluation references.',
     evaluation:'Fights against the fixed baseline.',
     progression:'Fights against previous-round strategies.',
   };
-  return `<div class="evolution-view"><label class="chart-view-choice">Display<select data-evolution-view aria-label="Evolution display"><option value="bars" ${mode==='bars'?'selected':''}>Grouped bars</option><option value="lines" ${mode==='lines'?'selected':''}>Lines</option></select></label><div id="overview-evolution-chart">${mode==='lines'?overviewEvolutionLines(data):overviewEvolutionBars(data)}</div>
-    <p class="overview-caption"><strong>Match score by round</strong> · Each bar or point pools completed fights across the selected repetitions for one participant and feedback track, when applicable. Score = (wins + ½ draws) ÷ completed fights. ${e(matches[data.scope.source]||matches.competition)}</p></div>`;
+  return `<div class="evolution-view"><label class="chart-view-choice">Display<select data-evolution-view aria-label="Evolution display"><option value="auto" ${selectedMode==='auto'?'selected':''}>Automatic</option><option value="bars" ${selectedMode==='bars'?'selected':''}>Grouped bars</option><option value="lines" ${selectedMode==='lines'?'selected':''}>Lines</option></select></label><div id="overview-evolution-chart">${mode==='lines'?overviewEvolutionLines(data):overviewEvolutionBars(data)}</div>
+    <p class="chart-note">${mode==='lines'?'Follow each model across rounds.':'Compare models within each round.'} ${data.scope.source==='competition'?'Opponents can change between rounds.':''}</p>${chartMethod(`<p>Each bar or point pools completed fights across the selected repetitions for one participant and feedback track, when applicable. Score = (wins + ½ draws) ÷ completed fights. ${e(matches[data.scope.source]||matches.competition)}</p>`,'Reading progression')}</div>`;
 }
 // Reference strategies never evolve: their two "tracks" are the same frozen
 // code, so charts show one series combining both.
@@ -3175,7 +3239,7 @@ function evolutionTrackNote(conditions, lines=false) {
   return '';
 }
 function overviewEvolutionBars(data) {
-  if(!data.history.length)return '<div class="overview-empty">Evolution appears as rounds finish.</div>';
+  if(!data.history.some(row=>row.score!=null))return '<div class="overview-empty">Evolution appears as rounds finish.</div>';
   const models=orderCandidates(new Set(data.history.map(row=>row.model)),id=>id);
   const rounds=[...new Set(data.history.map(row=>row.generation))].sort((a,b)=>a-b);
   const gap=24,L=data.signed?70:42,R=12,T=20,B=210,H=255;
@@ -3211,7 +3275,7 @@ function overviewEvolutionBars(data) {
   return `<div class="chart-filterable" data-chart-key="${e(data.chartKey||'evolution:'+S.run)}"><div class="evolution-scroll" role="region" aria-label="Evolution by round" tabindex="0"><svg data-bar-layout="grouped" data-bar-left="${L}" data-bar-right="${R}" data-bar-available="${available}" class="overview-evolution evolution-bars" style="min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Model scores grouped by round">${ticks.map(value=>`<line data-bar-grid x1="${L}" x2="${W-R}" y1="${y(value)}" y2="${y(value)}" stroke="#e0e7e4"/><text x="${L-7}" y="${y(value)+4}" text-anchor="end">${data.signed?(data.signedUnit==='net_wins'?progressionNet(value):progressionPoints(value)):pct(value)}</text>`).join('')}${data.parity?`<line data-bar-grid x1="${L}" x2="${W-R}" y1="${y(.5)}" y2="${y(.5)}" stroke="#6f8294" stroke-dasharray="4 4"/>`:''}${marks}</svg></div><div class="overview-legend">${models.map(model=>`<span tabindex="0" data-chart-model="${e(model)}"><i style="background:${overviewColor(model)}"></i>${e(participantName(model))}</span>`).join('')}</div>${evolutionTrackNote(shownConditions)}</div>`;
 }
 function overviewEvolutionLines(data) {
-  if (!data.history.length)
+  if (!data.history.some(row=>row.score!=null))
     return '<div class="overview-empty">Evolution appears as rounds finish.</div>';
   const models = orderCandidates(new Set(data.history.map(row=>row.model)),id=>id);
   const conditions=new Set(data.history.filter(row=>row.score!=null&&(data.signed||!isReferenceModel(row.model)))
@@ -3219,20 +3283,20 @@ function overviewEvolutionLines(data) {
   const generations = [...new Set(data.history.map((r) => r.generation))].sort(
     (a, b) => a - b,
   );
-  const width = innerWidth < 600 ? 420 : 560,
-    height = 210;
+  const plotWidth=chartPlotWidth(data.chartKey?.startsWith('learning:')?$('#learning-progress'):$('#overview-evolution-chart'));
+  const width=Math.max(plotWidth,generations.length*48+76),height=260;
   const x = (g) =>
     (data.signed?75:45) +
     (generations.indexOf(g) * (width - (data.signed?115:80))) /
       Math.max(1, generations.length - 1);
-  const y = (v) => 165 - ((v-(data.signed?-1:0))/(data.signed?2:1))*140;
+  const y = (v) => 210 - ((v-(data.signed?-1:0))/(data.signed?2:1))*186;
   const ticks = generations.filter(
     (g, i) =>
       i === 0 ||
       i === generations.length - 1 ||
       i % Math.max(1, Math.ceil(generations.length / 8)) === 0,
   );
-  return `<div class="chart-filterable" data-chart-key="${e(data.chartKey||'evolution:'+S.run)}"><svg class="overview-evolution" viewBox="0 0 ${width} ${height}" role="img" aria-label="Model scores across strategy rounds">${(data.signed?[-1,-.5,0,.5,1]:[0,.5,1]).map((v) => `<line x1="${data.signed?68:38}" x2="${width - 25}" y1="${y(v)}" y2="${y(v)}" stroke="#e7ebf2"/><text x="0" y="${y(v) + 4}">${data.signed?(data.signedUnit==='net_wins'?progressionNet(v):progressionPoints(v)):pct(v)}</text>`).join("")}${ticks.map((g) => `<text x="${x(g)}" y="195" text-anchor="middle">R${g + 1}</text>`).join("")}${models
+  return `<div class="chart-filterable" data-chart-key="${e(data.chartKey||'evolution:'+S.run)}"><div class="evolution-scroll" role="region" aria-label="Progression by round" tabindex="0"><svg class="overview-evolution" data-plot-width="${plotWidth}" style="width:${width}px;min-width:${width}px" viewBox="0 0 ${width} ${height}" role="img" aria-label="Model scores across strategy rounds">${(data.signed?[-1,-.5,0,.5,1]:[0,.25,.5,.75,1]).map((v) => `<line x1="${data.signed?68:38}" x2="${width - 25}" y1="${y(v)}" y2="${y(v)}" stroke="#e7ebf2"/><text x="0" y="${y(v) + 4}">${data.signed?(data.signedUnit==='net_wins'?progressionNet(v):progressionPoints(v)):pct(v)}</text>`).join("")}${ticks.map((g) => `<text x="${x(g)}" y="238" text-anchor="middle">R${g + 1}</text>`).join("")}${models
     .map((model) => {
       const rows = data.history.filter((r) => r.model === model),
         color = overviewColor(model);
@@ -3241,10 +3305,10 @@ function overviewEvolutionLines(data) {
         const track=[...new Set(rows.map(row=>row.generation))].sort((a,b)=>a-b)
           .map(round=>round===0?indexed.get(JSON.stringify([model,0,'initial'])):mergedReferenceRow(indexed,model,round)).filter(row=>row?.score!=null);
         return track.map((r,i)=>{const prev=track[i-1];const label=`${participantName(model)} · Round ${r.generation+1} · fixed reference · ${pct(r.score)} (${r.completed} appearances)`;
-          return `${prev?`<path d="M${x(prev.generation)},${y(prev.score)} L${x(r.generation)},${y(r.score)}" fill="none" stroke="${color}" stroke-width="2" data-chart-model="${e(model)}" data-chart-label="${e(participantName(model))} · fixed reference"/>`:''}<circle cx="${x(r.generation)}" cy="${y(r.score)}" r="4" fill="${color}" tabindex="0" data-chart-model="${e(model)}" data-chart-label="${e(label)}"><title>${e(label)}</title></circle>`;}).join('');
+          return `${prev&&r.generation===prev.generation+1?`<path d="M${x(prev.generation)},${y(prev.score)} L${x(r.generation)},${y(r.score)}" fill="none" stroke="${color}" stroke-width="2" data-chart-model="${e(model)}" data-chart-label="${e(participantName(model))} · fixed reference"/>`:''}<circle cx="${x(r.generation)}" cy="${y(r.score)}" r="4" fill="${color}" tabindex="0" aria-label="${e(label)}" data-chart-model="${e(model)}" data-chart-label="${e(label)}"><title>${e(label)}</title></circle>`;}).join('');
       }
-      return ["control", "feedback"]
-        .map((condition) => {
+      return [...new Set(rows.filter(row=>row.condition!=="initial").map(row=>row.condition))].concat(rows.every(row=>row.condition==="initial")?["initial"]:[])
+        .map((condition,trackIndex) => {
           const track = rows
             .filter(
               (r) => r.condition === "initial" || r.condition === condition,
@@ -3256,7 +3320,7 @@ function overviewEvolutionLines(data) {
               const prev = track[i - 1];
               const versions=r.strategy_count!=null?` · ${countLabel(r.strategy_count,'strategy version')}`:'';
               const label=r.tooltip||`${participantName(model)} · ${overviewRound(r.condition,r.generation)} · ${pct(r.score)} · ${r.completed} fights${versions}`;
-              return `${prev?.score != null ? `<path d="M${x(prev.generation)},${y(prev.score)} L${x(r.generation)},${y(r.score)}" fill="none" stroke="${color}" stroke-width="2" data-chart-model="${e(model)}" data-chart-label="${e(participantName(model))} · ${condition==='control'?'No feedback':'With feedback'}" ${condition === "control" ? 'stroke-dasharray="4 4"' : ""}/>` : ""}<circle cx="${x(r.generation)}" cy="${y(r.score)}" r="4" fill="${color}" tabindex="0" data-chart-model="${e(model)}" data-chart-label="${e(label)}"><title>${e(label)}</title></circle>`;
+              return `${prev?.score != null && r.generation===prev.generation+1 ? `<path d="M${x(prev.generation)},${y(prev.score)} L${x(r.generation)},${y(r.score)}" fill="none" stroke="${color}" stroke-width="2" data-chart-model="${e(model)}" data-chart-label="${e(participantName(model))} · ${condition==='control'?'No feedback':'With feedback'}" ${condition === "control" ? 'stroke-dasharray="4 4"' : ""}/>` : ""}${r.condition==='initial'&&trackIndex>0?'':`<circle cx="${x(r.generation)}" cy="${y(r.score)}" r="4" fill="${color}" tabindex="0" aria-label="${e(label)}" data-chart-model="${e(model)}" data-chart-label="${e(label)}"><title>${e(label)}</title></circle>`}`;
             })
             .join("");
         })
@@ -3264,7 +3328,7 @@ function overviewEvolutionLines(data) {
     })
     .join(
       "",
-    )}</svg><div class="overview-legend">${models.map((model) => `<span tabindex="0" data-chart-model="${e(model)}"><i style="background:${overviewColor(model)}"></i>${e(participantName(model))}</span>`).join("")}</div>${evolutionTrackNote(conditions,true)}</div>`;
+    )}</svg></div><div class="overview-legend">${models.map((model) => `<span tabindex="0" data-chart-model="${e(model)}"><i style="background:${overviewColor(model)}"></i>${e(participantName(model))}</span>`).join("")}</div>${evolutionTrackNote(conditions,true)}</div>`;
 }
 const PROGRESSION_MODES=[['own_initial','Against own Round 1'],['own_previous','Against own previous round'],['previous_pool','Against previous-round LLM pool'],['score_change','Score change in selected category']];
 const progressionNet=value=>value==null?'N/A':`${value>0?'+':''}${fmt(value*100,1)}%`;
@@ -3380,7 +3444,7 @@ function overviewMatrix(data) {
   };
   const modelOf = (name) => data.scope.matrix === "versions" ? overviewIdentity(name).model : name;
   const head = (name, scope) => `<th scope="${scope}" style="--model-color:${overviewColor(modelOf(name))}">${label(name)}</th>`;
-  return `<div class="overview-matrix-wrap"><table class="overview-matrix" style="min-width:${110 + names.length * 78}px" aria-label="Head-to-head results by selected grouping"><thead><tr><th scope="col" class="matrix-axis">Row ↓ vs →</th>${names.map((name) => head(name, "col")).join("")}</tr></thead><tbody>${rows
+  return `<div class="overview-matrix-wrap" role="region" aria-label="Scrollable head-to-head results" tabindex="0"><table class="overview-matrix" style="min-width:${150 + names.length * 112}px" aria-label="Head-to-head results by selected grouping"><thead><tr><th scope="col" class="matrix-axis">Row ↓ vs →</th>${names.map((name) => head(name, "col")).join("")}</tr></thead><tbody>${rows
     .map(
       (who) =>
         `<tr>${head(who, "row")}${names
@@ -3388,16 +3452,16 @@ function overviewMatrix(data) {
             const r = data.matrix.find(
               (row) => row.who === who && row.other === other,
             );
-            if (!r) return '<td class="overview-no-match">·</td>';
+            if (!r) return '<td class="overview-no-match" aria-label="No selected matchup">—</td>';
             const relation=r.score==null?'No completed fights':r.score>.5?'Row leads':r.score<.5?'Column leads':'Even';
             const tint=r.score==null?'transparent':`rgba(${r.score>.5?'38,131,106':r.score<.5?'188,59,80':'113,123,145'},${.06+Math.abs((r.score??.5)-.5)*.6})`;
-            return `<td style="background:${tint}" title="${e(relation)}" aria-label="${e(who)} against ${e(other)}: ${r.wins} wins, ${r.draws} draws, ${r.losses} losses for ${e(who)}"><div class="overview-cell-score">${overviewMatchLink(data, who, other, "completed", pct(r.score), countLabel(r.completed, "completed match", "completed matches"))}</div><div class="overview-cell-results">${overviewMatchLink(data, who, other, "win", r.wins+" W", `${who} beats ${other}: ${countLabel(r.wins, "win")}`)}<span> / </span>${overviewMatchLink(data, who, other, "draw", r.draws+" D", `${who} draws against ${other}: ${countLabel(r.draws, "draw")}`)}<span> / </span>${overviewMatchLink(data, who, other, "loss", r.losses+" L", `${who} loses against ${other}: ${countLabel(r.losses, "loss", "losses")}`)}</div>${r.failures ? `<small>${overviewMatchLink(data, who, other, "failure", r.failures + " failed", countLabel(r.failures, "failure"))}</small>` : ""}</td>`;
+            return `<td style="background:${tint}" title="${e(relation)}" aria-label="${e(who)} against ${e(other)}: ${r.wins} wins, ${r.draws} draws, ${r.losses} losses for ${e(who)}"><div class="matrix-relation">${e(relation)}</div><div class="overview-cell-score">${overviewMatchLink(data, who, other, "completed", pct(r.score), countLabel(r.completed, "completed match", "completed matches"))}</div><div class="overview-cell-results">${overviewMatchLink(data, who, other, "win", r.wins+" W", `${who} beats ${other}: ${countLabel(r.wins, "win")}`)}<span> / </span>${overviewMatchLink(data, who, other, "draw", r.draws+" D", `${who} draws against ${other}: ${countLabel(r.draws, "draw")}`)}<span> / </span>${overviewMatchLink(data, who, other, "loss", r.losses+" L", `${who} loses against ${other}: ${countLabel(r.losses, "loss", "losses")}`)}</div>${r.failures ? `<small>${overviewMatchLink(data, who, other, "failure", r.failures + " failed", countLabel(r.failures, "failure"))}</small>` : ""}</td>`;
           })
           .join("")}</tr>`,
     )
     .join(
       "",
-    )}</tbody></table></div><div class="overview-caption">Read each cell from the row model’s perspective against the column opponent. W = row wins, D = draws, L = row losses. Green favors the row; red favors the column; darker means a clearer lead. The colored bar next to each name is the model’s chart color. Click a score or count to open those fights.${data.scope.matrix === "versions" ? " · Each entry is a frozen strategy, identified by round, track and repetition." : " · Switch to strategy versions to inspect fights between rounds or feedback tracks of the same model."}</div>`;
+    )}</tbody></table></div><p class="chart-scroll-hint">Scroll horizontally to compare other opponents.</p><p class="chart-note">Read the row against the column. Click a score or a win / draw / loss count to inspect those fights.</p>${chartMethod(`<p>W = row wins, D = draws, L = row losses. Green favors the row; red favors the column; darker means a clearer lead. Names use each model’s chart color. ${data.scope.matrix === "versions" ? "Each entry is a frozen strategy, identified by round, track and repetition." : "Switch to strategy versions to inspect fights between rounds or feedback tracks of the same model."}</p>`,"Reading the match matrix")}`;
 }
 function overviewConversations(data) {
   const attention = overviewSettings().conversations === "attention";
@@ -3482,6 +3546,9 @@ function overviewDetails(d, data, statistics) {
   <details class="overview-details"><summary>Usage & match accounting</summary><div class="overview-detail-body">${usageAccounting(d)}<h3>Selected versions</h3><p>Tokens: ${e(tokenDisplay({ ...d, sessions: data.sessions }))} · ${fmt(data.sessions.reduce((n, s) => n + (s.calls || 0), 0))} model calls · ${fmt(data.sessions.reduce((n, s) => n + (s.steps || 0), 0))} tool calls</p><h3>Whole competition</h3><dl class="overview-accounting"><div><dt>Completed evaluations (ranked + diagnostics)</dt><dd>${fmt(count((m) => m.kind !== "training"))}</dd></div><div><dt>Ranked fights · Round 1</dt><dd>${fmt(count((m) => m.kind === "competition" && !m.mirror && !/^g\d+-tournament$/.test(m.stage)))}</dd></div><div><dt>Ranked fights · Later rounds</dt><dd>${fmt(count((m) => m.kind === "competition" && !m.mirror && /^g\d+-tournament$/.test(m.stage)))}</dd></div><div><dt>Fixed-baseline evaluations (unscored)</dt><dd>${fmt(count((m) => m.kind === "evaluation"))}</dd></div><div><dt>Extra previous-round comparisons (unscored)</dt><dd>${fmt(count((m) => m.kind === "progression"))}</dd></div><div><dt>Preparation tests (unscored)</dt><dd>${fmt(statistics?.training_matches || 0)}</dd></div><div><dt>Of these: cached fixed-reference fights</dt><dd>${fmt(count(m=>!!m.result.reference_cache?.hit))}</dd></div><div><dt>Self-play diagnostics (unscored)</dt><dd><a href="#${query({view:'run',run:S.run,tab:'matches',kind:'selfplay'})}">${fmt(count((m) => m.mirror))} · View fights</a></dd></div></dl>${btn("View preparation tests", "show-training")}</div></details>
   <details class="overview-details"><summary>How to read these results</summary><div class="overview-detail-body"><p>Score = (wins + 0.5 × draws) / completed appearances. 50% can mean all draws. Failures do not earn points and remain visible separately.</p>${fightPurposeGuide()}<p>A vs B and B vs A are both included in standings. Self-play (A vs identical A) is unscored: counting both copies would always contribute 50%, which dilutes scores without comparing distinct strategies.</p><p>Filters apply to all charts, the matrix and details. The model filter selects the candidate; opponents remain visible. Self-play diagnostics and preparation tests are excluded from scored results. Tournament rankings and progress exclude fights against versions of the same model. The separate previous-round comparison view includes them. The strategy-version matrix retains these comparisons; fight counts include them. Other appearances can exceed the number of unique fights. Tournament diagonals are omitted.</p><p>Cost and tokens measure preparation of selected versions, independently of the match category. Unknown provider usage stays unknown. Zero configured prices still allow token measurement.</p></div></details>`;
 }
+function analysisSection(id,title,description,content) {
+  return `<details class="analysis-disclosure" id="analysis-${id}"><summary><span><strong>${e(title)}</strong><small>${e(description)}</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></summary><div class="analysis-body">${content}</div></details>`;
+}
 function summary(d, statistics = null) {
   const data = overviewData(d),
     sessions = data.sessions;
@@ -3503,15 +3570,13 @@ function summary(d, statistics = null) {
     ),
     cost = sessions.reduce((n, s) => n + Number(s.cost_spent || 0), 0);
   return `<div class="competition-overview">${indexingNotice(S.overviewIndexing)}${overviewFilters(d, data)}${d.metadata.config?.reuse_preparations?notice(`Historical preparation metrics are included for: ${d.metadata.config.reuse_preparations.models.map(participantName).join(", ")}. Their strategies were reused from ${d.metadata.config.reuse_preparations.source}.`):""}${data.scope.source==='references'?notice('This view combines tournament fights and additional fights against evaluation references. The official ranking uses tournament fights.'):''}${data.scope.source==='progression'?notice('Unscored progression diagnostic: current LLM versions face the preceding round. This includes same-model historical opponents; results do not change tournament standings or model feedback.'):''}${failures.length ? `<div class="overview-alert">${failures.length} conversation${failures.length === 1 ? "" : "s"} need attention. <button class="table-button" data-action="overview-failures">Review & retry</button> <button class="table-button" data-action="billing-recovery">Provider recovery</button></div>` : ""}<div class="overview-kpis"><div><span>Completed fights</span><strong>${fmt(fightCount(data.selected.filter((v) => v.match.result.status === "completed")))}</strong><small>${fmt(fightCount(data.selected.filter((v) => v.match.result.status !== "completed")))} failed</small></div><div><span>Submitted strategies</span><strong>${sessions.length ? sessions.filter((s) => s.submission || s.status === "submitted").length : d.metadata.manifest?.strategies?.filter(s=>overviewAccept(overviewIdentity(s.id),data.scope)).length ?? data.models.length}${sessions.length ? `<small> / ${sessions.length}</small>` : ""}</strong><small>${d.metadata.config ? d.metadata.config.models.filter(model=>!d.roster?.withdrawn.includes(model.id)&&(!data.scope.model||data.scope.model===model.id)).length : data.models.length} active participants</small></div><div><span>Estimated API cost</span><strong>${sessions.length ? (costUnknown ? "Unknown" : money(cost)) : "N/A"}</strong><small>Selected versions</small></div><div><span>Tokens · selected versions</span><strong>${known.length ? fmt(tokens) : real.length ? "Unknown" : "N/A"}</strong><small>${known.length ? (known.length < real.length || known.some(u=>!u.complete) ? "Partial reported usage" : "Input + output") : real.length ? "Not reported by provider" : "No measured LLM usage"}</small></div></div>
-  <div class="overview-charts"><section class="overview-card"><div class="overview-section-head"><h2>${data.scope.source==='references'?"Scores including evaluation references":"Model ranking"}</h2><div class="chart-controls"><label class="check"><input type="checkbox" data-overview-filter="compactRanking" ${data.scope.compactRanking?'checked':''}>Compact</label>${chartActions()}</div></div>${overviewRanking(data)}</section><section class="overview-card"><div class="overview-section-head"><h2>Evolution</h2>${chartActions()}</div>${overviewEvolution(data)}</section></div><section class="overview-card">${resourcePanel(overviewResourcePoints(d,data),"overview")}</section>
-  ${aiComplexity(d,data)}
-  ${modelUsageCharts(d,data.scope)}
-  ${lineageChart(d,data)}
-  ${fightLengthCard(data.scope)}
-  ${repetitionVariance(d,data)}
-  ${learningProgression(d)}
-  ${overviewErrors(d,data)}
-  ${data.matrix.length ? `<section class="overview-card overview-head-to-head"><div class="overview-section-head"><h2>Match matrix</h2>${chartActions()}</div>${overviewMatrix(data)}</section>` : `<div class="overview-empty">${data.selected.length ? "No head-to-head pairs in this selection." : `No ${data.scope.source === "competition" ? "tournament" : data.scope.source==='progression'?"previous-round comparison":"reference"} matches yet.`}${statistics?.training_matches ? ` ${statistics.training_matches} preparation tests recorded; excluded from standings. ${btn("View preparation tests", "show-training")}` : ""}</div>`}
+  <div class="results-primary"><section class="overview-card" id="results-ranking"><div class="overview-section-head"><div><h2>${data.scope.source==='references'?"Scores including evaluation references":"Model ranking"}</h2><p class="chart-subtitle">${countLabel(data.models.length,'model')} · completed fights in this selection</p></div><div class="chart-controls"><label class="check"><input type="checkbox" data-overview-filter="compactRanking" ${data.scope.compactRanking?'checked':''}>Compact</label>${chartActions()}</div></div>${overviewRanking(data)}</section><section class="overview-card" id="results-progression"><div class="overview-section-head"><div><h2>Progression</h2><p class="chart-subtitle">Match score by round · ${countLabel(new Set(data.history.map(row=>row.generation)).size,'round')}</p></div>${chartActions()}</div>${overviewEvolution(data)}</section></div>
+  <section class="overview-card overview-head-to-head" id="results-confrontations"><div class="overview-section-head"><div><h2>${data.matrix.length?'Match matrix':'Head-to-head results'}</h2><p class="chart-subtitle">Who wins against whom?</p></div>${data.matrix.length?chartActions():''}</div>${data.matrix.length?overviewMatrix(data):`<div class="overview-empty">${data.selected.length?"No head-to-head pairs in this selection.":`No ${data.scope.source==="competition"?"tournament":data.scope.source==='progression'?"previous-round comparison":"reference"} matches yet.`}${statistics?.training_matches?` ${statistics.training_matches} preparation tests recorded; excluded from standings. ${btn("View preparation tests","show-training")}`:''}</div>`}</section>
+  <div class="results-analysis"><h2>Explore the results</h2><p class="muted">Resource use, consistency and execution details.</p>
+  ${analysisSection('resources','Cost & resources','Compare score with preparation cost, tokens and tool use.',`<section class="overview-card">${resourcePanel(overviewResourcePoints(d,data),"overview")}</section>${modelUsageCharts(d,data.scope)}`)}
+  ${analysisSection('variability','Repetition variability','Inspect the spread between independent preparations.',repetitionVariance(d,data))}
+  ${analysisSection('diagnostics','Diagnostics & strategy details','Fight duration, errors, code complexity and strategy lineages.',`${aiComplexity(d,data)}${lineageChart(d,data)}${fightLengthCard(data.scope)}${learningProgression(d)}${overviewErrors(d,data)}`)}
+  </div>
   ${overviewDetails(d, data, statistics)}</div>`;
 }
 let conversationValues = [];
@@ -4858,6 +4923,9 @@ document.addEventListener("click", async (event) => {
       Object.assign(runScope(),{model:'',round:'',track:'',replicate:''});S.session=null;S.offset=0;
       overviewSettings().round='all';overviewSettings().model='';
       navigate('run',{run:S.run,tab:S.tab});
+    } else if(a==='show-analysis') {
+      const section=document.getElementById(node.dataset.analysis);
+      if(section){section.open=true;section.querySelector('summary').focus();section.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
     } else if(a==='expand-chart') {await toggleChartFullScreen(node);
     } else if(a==='export-chart') {await downloadChart(node);
     } else if (a === 'expand-activity') {
@@ -5471,7 +5539,7 @@ document.addEventListener("change", async (event) => {
       overviewSettings()[n.dataset.lengthSetting]=n.value;clearChartHover();
       LiveDOM.replace($('#fight-lengths'),fightLengthCard());
     } else if(n.matches('[data-evolution-view]')) {
-      overviewSettings().evolution=n.value;clearChartHover();$('#overview-evolution-chart').innerHTML=n.value==='lines'?overviewEvolutionLines(overviewData(S.detail)):overviewEvolutionBars(overviewData(S.detail));
+      overviewSettings().evolution=n.value;clearChartHover();LiveDOM.replace($('#results-progression .evolution-view'),overviewEvolution(overviewData(S.detail)));
     } else if(n.name==='participant_group_filter') {
       S.participantGroup=n.value;refreshParticipantCards();
     } else if(n.id === 'workspace-picker') {

@@ -313,6 +313,8 @@ The **Local web interface** workflow uses Node 22, Playwright 1.62.1 and Chromiu
 for browser checks. Those are development dependencies only.
 `node scripts/test-ui.cjs` tests synthetic archives and writes screenshots to
 `runs/ui-browser`. `ARENA_BROWSER_EXECUTABLE` selects an installed Chromium.
+`node scripts/test-charts.cjs` checks chart resizing, filters, legends, analysis
+disclosures, sparse data and PNG exports; its captures go to `runs/chart-browser`.
 `ARENA_UI_LIVE_ENGINE=1` also launches and monitors a mock competition with the real engine.
 
 ### Summons and example combat

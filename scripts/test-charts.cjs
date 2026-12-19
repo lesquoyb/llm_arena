@@ -1,0 +1,134 @@
+/* Browser regression checks for result exploration; no engine or model API calls. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { chromium } = require('playwright');
+const root = path.resolve(__dirname, '..');
+const artifacts = process.env.ARENA_UI_ARTIFACTS || path.join(root, 'runs', 'chart-browser');
+
+async function main() {
+  fs.mkdirSync(artifacts, { recursive: true });
+  const server = spawn(process.env.ARENA_UI_TEST_PYTHON || 'python', [path.join(__dirname, 'ui-browser-fixture.py')], {
+    cwd: root, env: { ...process.env, PYTHONUTF8: '1' }, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let browser;
+  try {
+    const url = await new Promise((resolve, reject) => {
+      let text = '';
+      const timer = setTimeout(() => reject(Error('Fixture server did not start')), 20000);
+      server.stdout.on('data', chunk => {
+        text += chunk;
+        if (text.includes('\n')) { clearTimeout(timer); resolve(JSON.parse(text.split('\n')[0]).url); }
+      });
+      server.once('exit', code => { clearTimeout(timer); reject(Error('Fixture exited ' + code)); });
+    });
+    browser = await chromium.launch({ headless: true, ...(process.env.ARENA_BROWSER_EXECUTABLE ? { executablePath: process.env.ARENA_BROWSER_EXECUTABLE } : {}) });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const open = async (run = 'overview') => {
+      await page.goto(url + '/#view=run&run=' + run + '&tab=summary');
+      await page.waitForFunction(id => S.run === id && S.detail?.id === id && document.querySelector('#results-progression'), run);
+      if (run === 'overview') await page.waitForFunction(() => document.querySelector('.overview-scope')?.textContent.includes('36 fights'));
+    };
+    await open();
+    const stylesheet = await page.request.get(url + '/charts.css');
+    assert.equal(stylesheet.status(), 200);
+    assert(stylesheet.headers()['content-type'].includes('text/css'));
+    assert.deepEqual(await page.locator('.analysis-disclosure').evaluateAll(nodes => nodes.map(n => n.open)), [false, false, false]);
+    assert(await page.locator('#results-confrontations').evaluate(n => n.compareDocumentPosition(document.querySelector('.results-analysis')) & Node.DOCUMENT_POSITION_FOLLOWING));
+    assert((await page.locator('.rank-evidence').first().innerText()).includes('20 fights'));
+    assert((await page.locator('.rank-evidence').first().innerText()).includes('3 strategy versions'));
+    for (const width of [1440, 1024, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForFunction(() => {
+        const svg = document.querySelector('#overview-evolution-chart svg');
+        const region = svg?.parentElement;
+        return svg && svg.getBoundingClientRect().width >= region.clientWidth - 1;
+      });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Page overflow at ' + width);
+      const mark = page.locator('#overview-evolution-chart rect[data-chart-label]').first();
+      await mark.focus();
+      assert((await page.locator('#chart-tooltip').innerText()).includes('fights'));
+      const matrix = page.locator('.overview-matrix-wrap');
+      const sticky = await matrix.locator('tbody th').first().boundingBox();
+      await matrix.evaluate(n => { n.scrollLeft = 100; });
+      const moved = await matrix.locator('tbody th').first().boundingBox();
+      assert(Math.abs(sticky.x - moved.x) <= 1, 'Row labels must remain visible while scrolling');
+      await matrix.evaluate(n => { n.scrollLeft = 0; });
+      await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0); });
+      await page.screenshot({ path: path.join(artifacts, `results-${width}.png`), fullPage: true });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const legend = page.locator('#results-progression .overview-legend [role=button]').first();
+    await legend.focus(); await page.keyboard.press('Enter');
+    assert.equal(await legend.getAttribute('aria-pressed'), 'false');
+    assert(await page.locator('#results-progression .chart-hidden').count() > 0);
+    await page.keyboard.press('Enter');
+    assert.equal(await legend.getAttribute('aria-pressed'), 'true');
+    await page.getByLabel('Evolution display', { exact: true }).selectOption('lines');
+    await page.locator('#overview-evolution-chart circle').first().waitFor();
+    const before = await page.locator('#overview-evolution-chart svg').boundingBox();
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.waitForFunction(old => document.querySelector('#overview-evolution-chart svg').getBoundingClientRect().width !== old, before.width);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator('#results-progression').getByRole('button', { name: 'Full screen', exact: true }).click();
+    await page.waitForFunction(() => document.fullscreenElement || document.querySelector('.chart-expanded'));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.fullscreenElement && !document.querySelector('.chart-expanded'));
+    assert.equal(await page.locator('#results-progression [data-action=expand-chart] svg').count(), 1);
+    const exported = await page.locator('#results-ranking').evaluate(chart => prepareChartImage(chart, 'Ranking', []).svg);
+    assert(exported.includes('20 fights'), 'Export retains sample counts');
+    const download = page.waitForEvent('download', { timeout: 20000 });
+    await page.locator('#results-ranking').getByRole('button', { name: 'Export PNG', exact: true }).click();
+    const png = await download;
+    const file = path.join(artifacts, 'ranking.png'); await png.saveAs(file);
+    assert.equal(fs.readFileSync(file).subarray(1, 4).toString(), 'PNG');
+    await page.getByRole('button', { name: 'repetition variability', exact: true }).click();
+    assert(await page.locator('#analysis-variability').evaluate(n => n.open));
+    await page.getByLabel('Overview matches', { exact: true }).selectOption('evaluation');
+    assert(await page.locator('#analysis-variability').evaluate(n => n.open), 'Analysis stays open when filters change');
+    await page.getByLabel('Overview matches', { exact: true }).selectOption('competition');
+    await page.locator('#analysis-resources > summary').click();
+    assert((await page.locator('#overview-resource-chart').innerText()).includes('No complete measurements'));
+    // Synthetic measurements exercise zero, unknown and positive costs without API calls.
+    await page.evaluate(() => {
+      S.resourceView = undefined; S.resourceMetric = undefined;
+      const points = [0, .02, .1, null].map((cost, i) => ({ model: 'model-' + i, label: 'Model ' + i, score: .4 + i * .1, cost, tools: i + 1, ops: i * 2, reference: false, totals: { cost } }));
+      const host = document.querySelector('#overview-resource-chart').closest('.overview-card');
+      LiveDOM.update(host, resourcePanel(points, 'overview'));
+    });
+    assert.equal(await page.getByLabel('Resource chart display').inputValue(), 'points');
+    assert.equal(await page.locator('#overview-resource-chart circle').count(), 3);
+    assert((await page.locator('#overview-resource-chart').innerText()).includes('1 entry with missing measurements'));
+    await page.getByLabel('Resource chart display').selectOption('bars');
+    assert.equal(await page.locator('.resource-score-row').count(), 2);
+    assert(!(await page.locator('#overview-resource-chart').innerText()).includes('Infinity'));
+    await page.getByLabel('Resource chart display').selectOption('points');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#analysis-diagnostics > summary').click();
+    await page.locator('#fight-lengths svg.length-histogram').waitFor();
+    assert(await page.locator('#fight-lengths svg.length-histogram').evaluate(n => n.getBoundingClientRect().width >= 480));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.locator('#overview-resource-chart circle').first().focus();
+    assert((await page.locator('#chart-tooltip').innerText()).includes('Model 0'));
+    await page.locator('.resource-chart').screenshot({ path: path.join(artifacts, 'resources-mobile.png') });
+    // Dense histories choose lines, while absent rounds stay visibly disconnected.
+    const geometry = await page.evaluate(() => {
+      overviewSettings().evolution = 'auto';
+      const row = { model: 'unlisted-model', condition: 'feedback', score: .5, completed: 10 };
+      const dense = { history: Array.from({ length: 5 }, (_, generation) => ({ ...row, generation })) };
+      const gap = { history: [{ ...row, generation: 0 }, { ...row, generation: 2, score: .8 }] };
+      const doc = new DOMParser().parseFromString(overviewEvolutionLines(gap), 'text/html');
+      return { mode: overviewEvolutionMode(dense), paths: doc.querySelectorAll('path[data-chart-model]').length, points: doc.querySelectorAll('circle').length };
+    });
+    assert.deepEqual(geometry, { mode: 'lines', paths: 0, points: 2 });
+    await open('threads');
+    await page.locator('#results-ranking .overview-empty').waitFor();
+    assert.equal(await page.locator('.results-primary .overview-empty').count(), 2);
+    assert.deepEqual(errors, []);
+    console.log('Chart checks passed: responsive plots, primary hierarchy, evidence, legends, tooltips, fullscreen, PNG export, disclosure state, resource edge cases, sparse rounds and empty results.');
+  } finally { await browser?.close(); server.kill(); }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

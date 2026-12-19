@@ -72,7 +72,7 @@ function prepareChartImage(chart, title, context, caption='') {
   clone.querySelectorAll([
     '.overview-section-head', '.panel-title', '.chart-controls', '.chart-view-choice',
     '.chart-hidden', '.chart-legend-hidden', '.progression-availability', 'details',
-    'p', '.overview-caption', ':scope > small', '.overview-rank-body > small',
+    'p', '.overview-caption', ':scope > small', '.overview-rank-body > small', '.chart-subtitle',
     'button', 'select', 'input', 'textarea', 'svg title',
   ].join(',')).forEach(node=>node.remove());
   if (clone.classList.contains('resource-chart')) {
@@ -97,6 +97,9 @@ function prepareChartImage(chart, title, context, caption='') {
   }
   if (clone.querySelector('.overview-ranking')) {
     clone.querySelector('.overview-ranking').classList.add('compact');
+    for (const evidence of clone.querySelectorAll('.rank-evidence')) {
+      Object.assign(evidence.style,{display:'flex',gridColumn:'1 / -1',fontSize:'11px',marginTop:'3px'});
+    }
   }
   if (clone.querySelector('.resource-bar-list')) {
     for (const row of clone.querySelectorAll('.resource-bar-head,.resource-score-row')) {
