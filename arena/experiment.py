@@ -71,6 +71,7 @@ def validate_config(value: dict) -> dict:
         raise ArenaError("Expected 1-20 models")
     if all(isinstance(m, dict) and m.get("provider") == "mock" for m in models) and spending != {"allow_paid_calls": False, "max_total_usd": 0}:
         raise ArenaError("Mock experiments must disable paid calls")
+    from .subscription_providers import SUBSCRIPTIONS
     ids = set()
     for model in models:
         if not isinstance(model, dict) or not {"id", "provider"} <= set(model):
@@ -88,7 +89,7 @@ def validate_config(value: dict) -> dict:
                 raise ArenaError("Invalid mock profile")
         else:
             fields = {"id", "provider", "model", "api_key_env", "pricing"}
-            if (model["provider"] not in {"openai", "openai-compatible", "anthropic", "gemini"} or not fields <= set(model)
+            if (model["provider"] not in {"openai", "openai-compatible", "anthropic", "gemini", *SUBSCRIPTIONS} or not fields <= set(model)
                     or set(model) - fields - {"endpoint", "parameters", "timeout_seconds", "inactivity_timeout_seconds", "max_retries", "max_input_tokens_per_call", "max_output_tokens", "model_size_billion"}):
                 raise ArenaError("Invalid API model configuration")
             if 'model_size_billion' in model:
@@ -116,7 +117,11 @@ def validate_config(value: dict) -> dict:
             integer(model.get("max_retries", 0), 0, 3, "max_retries")
             params = model.get("parameters", {})
             allowed = {"temperature", "top_p", "reasoning_effort", "seed"}
-            if model["provider"] == "anthropic":
+            if model['provider'] in SUBSCRIPTIONS:
+                allowed = {'reasoning_effort'}
+                if 'endpoint' in model or not isinstance(model['pricing'], dict) or any(amount(model['pricing'].get(key, 0)) != 0 for key in ('input_per_million','output_per_million','cached_input_per_million','cache_creation_per_million')):
+                    raise ArenaError('Subscription providers use local account login and zero marginal pricing')
+            elif model["provider"] == "anthropic":
                 allowed = {"temperature", "top_p", "thinking", "output_config"}
             elif model["provider"] == "gemini":
                 allowed = {"temperature", "top_p", "top_k", "seed", "thinking_config"}
@@ -141,6 +146,9 @@ def validate_config(value: dict) -> dict:
                 validate_effort(model, output["effort"])
             if "reasoning_effort" in params and (not isinstance(params['reasoning_effort'], str) or not params['reasoning_effort'].strip()):
                 raise ArenaError('reasoning_effort must be a nonempty level string; omit it for the provider default')
+            if model['provider'] in SUBSCRIPTIONS:
+                from .reasoning import validate_effort
+                validate_effort(model, params.get('reasoning_effort'))
             if "seed" in params:
                 integer(params["seed"], 0, 2**31 - 1, "model seed")
             pricing = model["pricing"]
@@ -240,7 +248,7 @@ def plan(config: dict) -> dict:
             "offspring_per_round": requests_per_round if config.get("evolutionary") else None,
             "max_cost_usd": config["spending"].get("max_total_usd"),
             "financial_ceiling": ("best_effort_with_reservations" if "max_total_usd" in config["spending"] else "unlimited") if paid else "no_paid_calls",
-            "required_keys": sorted({m["api_key_env"] for m in paid})}
+            "required_keys": sorted({m["api_key_env"] for m in paid if m["provider"] not in {"claude-code", "codex"}})}
 
 
 @contextmanager

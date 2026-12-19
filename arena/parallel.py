@@ -31,7 +31,7 @@ class Requests:
         fields=error.diagnostics
         status=fields.get('http_status')
         network=fields.get('network_error')
-        if (status in {502,503,504} or network in {'dns_resolution_failed','connection_refused',
+        if (fields.get('subscription_quota') or status in {502,503,504} or network in {'dns_resolution_failed','connection_refused',
                 'network_unreachable','tls_certificate_verification_failed','connection_timeout','connection_unavailable'}
                 or (network=='response_read_failed' and fields.get('cause_type') in
                     {'TimeoutError','ConnectionResetError','ConnectionAbortedError'})):

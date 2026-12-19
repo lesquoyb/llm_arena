@@ -21,6 +21,10 @@ def validate_retry_effort(model, state, requested):
 
 
 def supported_efforts(model):
+    if model.get('provider') == 'claude-code':
+        return ('low', 'medium', 'high', 'xhigh', 'max')
+    if model.get('provider') == 'codex':
+        return ('low', 'medium', 'high', 'xhigh')
     if model.get('provider') == 'anthropic':
         name = model.get('model', '').lower()
         if re.match(r'^claude-(?:opus|sonnet)-4-6(?:-|$)', name):

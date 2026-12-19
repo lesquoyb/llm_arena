@@ -6,6 +6,8 @@ from .endpoints import is_loopback
 
 def endpoint(model):
     from .api_providers import DEFAULT_ENDPOINTS
+    if model.get('provider') in {'claude-code', 'codex'}:
+        return 'local:subscription/' + model['provider']
     value=(model.get('endpoint') or DEFAULT_ENDPOINTS.get(model.get('provider'),'')).rstrip('/')
     for suffix in ('/chat/completions','/responses','/messages'):
         if value.endswith(suffix):value=value[:-len(suffix)];break
@@ -26,7 +28,7 @@ def configured(out):
 
 def limit(model, limits):
     key=endpoint(model)
-    return limits.get(key,1 if is_loopback(key) else None)
+    return limits.get(key,1 if is_loopback(key) or key.startswith('local:subscription/') else None)
 
 
 def validate(limits):

@@ -10,6 +10,7 @@ import ssl
 from urllib import request, error, parse
 from .core import ArenaError, digest
 from .usage import normalize, cost, effective_pricing
+from .subscription_providers import SUBSCRIPTIONS
 from .endpoints import validate_endpoint, optional_local_key, openai_endpoint, clean_api_key, OPENAI_CHAT
 
 
@@ -147,6 +148,9 @@ class APIProvider:
         self.stream_progress = stream_progress
 
     def payload(self, history, tools, output_limit):
+        if self.model['provider'] in SUBSCRIPTIONS:
+            from .subscription_providers import payload
+            return payload(self.model, history, tools, output_limit)
         result=self._payload(history,tools,output_limit)
         if self.model.get('_stream'):
             result['stream']=True
@@ -209,6 +213,9 @@ class APIProvider:
         return payload
 
     def respond(self, history, tools, output_limit, *, key_override=None):
+        if self.model['provider'] in SUBSCRIPTIONS:
+            from .subscription_providers import respond
+            return respond(self.model, history, tools, output_limit)
         from .provider_watchdog import request_control
         control=request_control.get()
         if control:control.check()
@@ -295,6 +302,8 @@ DEFAULT_ENDPOINTS = {"openai": OPENAI_CHAT,
 
 def connection(model, key):
     provider = model["provider"]
+    if provider in SUBSCRIPTIONS:
+        return 'local:subscription/' + provider, {}
     endpoint = openai_endpoint(model.get("endpoint")) if provider == "openai" else model.get("endpoint") or DEFAULT_ENDPOINTS.get(provider)
     key = clean_api_key(provider, key, model.get('api_key_env'))
     if not endpoint:
@@ -357,6 +366,9 @@ def request_snapshot(model, history, tools, output_limit):
         from .providers import MockProvider
         body = MockProvider(model["profile"]).payload(history, tools, output_limit)
         endpoint, headers = "local:mock/" + model["profile"], {}
+    elif model['provider'] in SUBSCRIPTIONS:
+        body = APIProvider(model).payload(history, tools, output_limit)
+        endpoint, headers = connection(model, None)
     else:
         body = APIProvider(model).payload(history, tools, output_limit)
         endpoint, headers = connection(model, None)
@@ -366,7 +378,7 @@ def request_snapshot(model, history, tools, output_limit):
             headers['x-goog-api-key'] = '[REDACTED]'
         elif not optional_local_key(model) or os.environ.get(model.get('api_key_env', '')):
             headers['Authorization'] = 'Bearer [REDACTED]'
-    return {"method": "LOCAL" if model["provider"] == "mock" else "POST", "endpoint": endpoint,
+    return {"method": "LOCAL" if model["provider"] == "mock" or model["provider"] in SUBSCRIPTIONS else "POST", "endpoint": endpoint,
             "headers": headers, "body": body, "body_sha256": digest(body),
             "credential_values_recorded": False}
 

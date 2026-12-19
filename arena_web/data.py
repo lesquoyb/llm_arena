@@ -203,9 +203,14 @@ class Store(Workspaces):
 
     def participants(self):
         from arena.endpoints import optional_local_key
-        return [{"spec": m, "key_optional": optional_local_key(m), "key_configured": bool(self.secrets.get(m.get("api_key_env")) or
-                                                    os.environ.get(m.get("api_key_env", "")))}
-                for m in self.catalog()]
+        from arena.subscription_providers import SUBSCRIPTIONS, authenticated
+        models = self.catalog()
+        subscriptions = {provider: authenticated(provider) for provider in SUBSCRIPTIONS
+                         if any(m['provider'] == provider for m in models)}
+        return [{"spec": m, "key_optional": optional_local_key(m),
+                 "key_configured": subscriptions[m['provider']] if m['provider'] in subscriptions else
+                 bool(self.secrets.get(m.get("api_key_env")) or os.environ.get(m.get("api_key_env", "")))}
+                for m in models]
 
     def model_size(self, model, catalog=None):
         """Frozen metadata wins; old runs can use an explicitly matching profile."""
@@ -356,6 +361,8 @@ class Store(Workspaces):
         if secret is not None and (not isinstance(secret, str) or len(secret) > 8192):
             raise ArenaError("Invalid API key")
         if secret:
+            if model['provider'] in {'claude-code', 'codex'}:
+                raise ArenaError('Subscription providers use the local CLI account; no API key is needed')
             from arena.endpoints import clean_api_key
             secret = clean_api_key(model['provider'], secret, model.get('api_key_env'))
         if secret and not model.get("api_key_env", "").startswith("ARENA_"):
@@ -448,7 +455,7 @@ class Store(Workspaces):
                 raise ArenaError('Rerun a participant before changing its reasoning effort')
             for identifier, effort in reasoning_overrides.items():
                 model = models[identifier]
-                if model['provider'] not in {'openai', 'openai-compatible', 'anthropic'}:
+                if model['provider'] not in {'openai', 'openai-compatible', 'anthropic', 'codex', 'claude-code'}:
                     raise ArenaError(f'{identifier} does not support a reasoning effort override')
                 validate_effort(model, effort)
                 models[identifier] = apply_overrides(model, {'provider_parameter_overrides': {'reasoning_effort': effort}})

@@ -202,6 +202,11 @@ class Jobs:
             for model in requested_models:
                 if model["provider"] == "mock":
                     continue
+                if model['provider'] in {'claude-code', 'codex'}:
+                    from arena.subscription_providers import authenticated
+                    if not authenticated(model['provider']):
+                        raise ArenaError(f"Sign in to {model['provider']} locally before launching the competition")
+                    continue
                 name = model["api_key_env"]
                 secret = self.store.secrets.get(name) or os.environ.get(name)
                 from arena.endpoints import optional_local_key, clean_api_key

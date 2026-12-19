@@ -5,6 +5,16 @@ Gemini `generateContent` and explicit OpenAI-compatible endpoints (HTTPS remotel
 The mock provider makes no network requests. CI and demos do not make paid calls.
 API contracts are tested using offline fixtures.
 
+## Local subscription providers
+
+Choose **Claude Code (subscription)** or **Codex (subscription)** when adding a participant. Install the official CLI on the machine running Arena, place it on PATH, and sign in with `claude auth login` or `codex login` using your subscription account. The participant card shows whether the local account is connected. Enter a supported model ID or Claude CLI alias and optionally choose reasoning effort. Use **Test subscription** to check text and Arena tool calls before starting a competition.
+
+These providers launch a fresh CLI session in an isolated temporary working directory for each turn. The visible conversation and Arena tool definitions are replayed as a prompt, and structured JSON tool requests are executed by Arena. CLI tools and external customizations are restricted. Native CLI system instructions and token overhead mean results are not directly equivalent to raw API calls. Token counts are taken from CLI receipts; an output limit is advisory because the CLIs do not expose the same hard limit as the API.
+
+Arena records zero marginal API cost for subscription profiles, assuming consumption stays within the included quota. Additional usage or credit purchases are controlled by your provider account; disable overage if you require subscription-only spending. Arena cannot retrieve or enforce the remaining subscription allowance. Quota errors pause the provider and affected conversations; resume after the allowance resets. A subscription connection is local to the account running Arena and is not included in exported experiment artifacts.
+
+For JSON manifests, the provider is `claude-code` or `codex`, with a model ID, `api_key_env` set to `ARENA_SUBSCRIPTION_UNUSED`, and dated zero USD input/output prices. `parameters.reasoning_effort` is optional. Enable `spending.allow_paid_calls` to authorize real model requests. No API key is needed.
+
 ## Model configuration
 
 A real model needs an exact ID, key binding and dated USD prices. Output and

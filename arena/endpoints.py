@@ -58,4 +58,4 @@ def validate_endpoint(url, *, allow_query=False):
 
 
 def optional_local_key(model):
-    return model.get('provider') == 'openai-compatible' and is_loopback(model.get('endpoint', ''))
+    return model.get('provider') in {'claude-code', 'codex'} or (model.get('provider') == 'openai-compatible' and is_loopback(model.get('endpoint', '')))
