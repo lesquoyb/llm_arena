@@ -1268,7 +1268,7 @@ before the current round's conversations are dispatched.
 ### Recovering a timeout during execution
 
 Transient provider failures receive up to three automatic conversation retries,
-after 30, 60 and 120 seconds. A successful response resets this consecutive-failure
+after two, four and five minutes. A successful response resets this consecutive-failure
 streak. Waiting conversations release their request slots. The activity panel
 shows the next retry when only backoff work remains. Nonretryable errors and
 requests with an unresolved potential API charge still require review; unknown
