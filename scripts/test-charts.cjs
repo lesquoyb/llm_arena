@@ -201,11 +201,113 @@ async function main() {
       return { mode: overviewEvolutionMode(dense), paths: doc.querySelectorAll('path[data-chart-model]').length, points: doc.querySelectorAll('circle').length };
     });
     assert.deepEqual(geometry, { mode: 'lines', paths: 0, points: 2 });
+    // Complexity XY keeps score on X, including true zero values, across measures.
+    await open('one');
+    await page.waitForFunction(()=>document.querySelector('.overview-scope')?.textContent.includes('1 fights'));
+    if(!await page.locator('#analysis-diagnostics').evaluate(node=>node.open))
+      await page.locator('#analysis-diagnostics > summary').click();
+    const complexity=page.locator('#ai-complexity');
+    const complexityDisplay=page.getByLabel('AI complexity display',{exact:true});
+    const complexityMeasure=page.getByLabel('AI complexity measure',{exact:true});
+    assert.equal(await complexityDisplay.inputValue(),'bars');
+    await complexityDisplay.selectOption('points');
+    await complexity.locator('.complexity-scatter circle').first().waitFor();
+    const expected=await page.evaluate(()=>{
+      const data=overviewData(S.detail),scores=new Map(data.models.map(row=>[row.model,row.score]));
+      return data.complexity.filter(row=>Number.isFinite(row.operations_per_turn)&&Number.isFinite(scores.get(row.model)))
+        .map(row=>({model:row.model,score:scores.get(row.model),value:row.operations_per_turn}));
+    });
+    assert(expected.length>0,'Fixture must have paired score and engine work');
+    assert.equal(await complexity.locator('circle').count(),expected.length);
+    await page.setViewportSize({width:1440,height:1000});
+    await page.waitForFunction(()=>{
+      const svg=document.querySelector('.complexity-scatter');
+      return Number(svg.dataset.plotWidth)===chartPlotWidth(svg.closest('#complexity-plot'),340);
+    });
+    const positions=await complexity.locator('.complexity-scatter').evaluate(svg=>({
+      width:Number(svg.dataset.plotWidth),
+      points:[...svg.querySelectorAll('circle')].map(dot=>({model:dot.dataset.chartModel,x:Number(dot.getAttribute('cx')),y:Number(dot.getAttribute('cy'))})),
+    }));
+    const maximum=Math.max(...expected.map(row=>row.value))*1.1||1;
+    for(const point of positions.points){
+      const row=expected.find(row=>row.model===point.model);
+      assert(Math.abs(point.x-(70+(positions.width-94)*row.score))<.01,'Score must determine X');
+      assert(Math.abs(point.y-(270-232*row.value/maximum))<.01,'Selected measure must determine Y');
+    }
+    const point=complexity.locator('circle').first();
+    await point.focus();
+    assert.match(await page.locator('#chart-tooltip').innerText(),/score .*%.*Engine operations \/ turn/);
+    const complexityLegend=complexity.locator('.chart-legend [role=button]').first();
+    await complexityLegend.focus();await page.keyboard.press('Enter');
+    assert.equal(await complexityLegend.getAttribute('aria-pressed'),'false');
+    assert.equal(await complexity.locator('circle.chart-hidden').count(),1);
+    await page.keyboard.press('Enter');
+    await complexity.getByRole('button',{name:'Full screen',exact:true}).click();
+    await page.waitForFunction(()=>document.fullscreenElement||document.querySelector('.chart-expanded'));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>!document.fullscreenElement&&!document.querySelector('.chart-expanded'));
+    await complexity.screenshot({path:path.join(artifacts,'complexity-xy.png')});
+    const complexityDownload=page.waitForEvent('download');
+    await complexity.getByRole('button',{name:'Export PNG',exact:true}).click();
+    const complexityPng=await complexityDownload;
+    const complexityFile=path.join(artifacts,'complexity-xy-export.png');
+    await complexityPng.saveAs(complexityFile);
+    assert.equal(fs.readFileSync(complexityFile).subarray(1,4).toString(),'PNG');
+    for(const metric of ['operations_per_fight','lines','functions','limit_hits_per_fight']){
+      await complexityMeasure.selectOption(metric);
+      assert.equal(await complexityDisplay.inputValue(),'points');
+      const count=await page.evaluate(metric=>{
+        const data=overviewData(S.detail),scores=new Map(data.models.map(row=>[row.model,row.score]));
+        return data.complexity.filter(row=>Number.isFinite(scores.get(row.model))&&Number.isFinite(row[metric])&&row[metric]>=0).length;
+      },metric);
+      assert.equal(await complexity.locator('circle').count(),count,metric+' uses paired recorded measurements');
+      if(!count)assert.match(await complexity.innerText(),/No models with both a score/);
+    }
+    // Current competition filters update both axes without leaving XY mode.
+    await page.getByLabel('Competition model',{exact:true}).selectOption('mock-repair');
+    await page.waitForFunction(()=>document.querySelectorAll('#ai-complexity circle').length===1);
+    assert.equal(await complexityDisplay.inputValue(),'points');
+    assert.equal(await complexity.locator('circle').count(),1);
+    await page.getByLabel('Competition model',{exact:true}).selectOption('');
+    await page.waitForFunction(()=>document.querySelectorAll('#ai-complexity circle').length===2);
+    await complexityMeasure.selectOption('operations_per_turn');
+    await page.getByText('Chart exported as PNG.',{exact:true}).waitFor({state:'hidden'});
+    for(const width of [390,320]){
+      await page.setViewportSize({width,height:900});
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Complexity XY overflow at '+width);
+      await page.waitForFunction(()=>{
+        const svg=document.querySelector('.complexity-scatter');
+        return Number(svg.dataset.plotWidth)===chartPlotWidth(svg.closest('#complexity-plot'),340);
+      });
+      assert(await complexity.locator('.complexity-scatter').evaluate(svg=>svg.getBoundingClientRect().width>=340));
+      const needsScroll=await complexity.locator('.evolution-scroll').evaluate(node=>node.scrollWidth>node.clientWidth+1);
+      assert.equal(await complexity.locator('.chart-scroll-hint').isVisible(),needsScroll);
+      await complexity.screenshot({path:path.join(artifacts,`complexity-xy-${width}.png`)});
+    }
+    await complexityDisplay.selectOption('bars');
+    assert(await complexity.locator('.complexity-row').count()>0);
+    assert.equal(await complexity.locator('circle').count(),0);
+    const sparse=await page.evaluate(()=>{
+      const data={models:[{model:'zero',score:0},{model:'high',score:1},{model:'unknown',score:null},{model:'no-measure',score:.5}],
+        complexity:[{model:'zero',operations_per_turn:0},{model:'high',operations_per_turn:100},{model:'unknown',operations_per_turn:1},{model:'no-measure',operations_per_turn:null}]};
+      const doc=new DOMParser().parseFromString(complexityScatter(data,'operations_per_turn',600),'text/html');
+      const measures=Object.keys(COMPLEXITY_MEASURES).map(metric=>{
+        const rows=data.complexity.map(row=>({...row,[metric]:row.operations_per_turn}));
+        const plot=new DOMParser().parseFromString(complexityScatter({...data,complexity:rows},metric,600),'text/html');
+        return [...plot.querySelectorAll('circle')].map(dot=>dot.dataset.chartModel).sort();
+      });
+      return {labels:[...doc.querySelectorAll('circle')].map(dot=>dot.dataset.chartModel),note:doc.querySelector('.chart-note').textContent,
+        measures,empty:complexityScatter({models:[],complexity:data.complexity},'operations_per_turn',600)};
+    });
+    assert.deepEqual(sparse.labels.sort(),['high','zero']);
+    assert.match(sparse.note,/2 models/);
+    assert.match(sparse.empty,/No models with both a score/);
+    for(const labels of sparse.measures)assert.deepEqual(labels,['high','zero']);
     await open('threads');
     await page.locator('#results-ranking .overview-empty').waitFor();
     assert.equal(await page.locator('.results-primary .overview-empty').count(), 2);
     assert.deepEqual(errors, []);
-    console.log('Chart checks passed: responsive plots, primary hierarchy, evidence, legends, tooltips, fullscreen, PNG export, disclosure state, resource edge cases, sparse rounds and empty results.');
+    console.log('Chart checks passed: responsive plots, primary hierarchy, evidence, legends, tooltips, fullscreen, PNG export, complexity XY with score on X, filters and measures, resource edge cases, sparse rounds and empty results.');
   } finally { await browser?.close(); server.kill(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

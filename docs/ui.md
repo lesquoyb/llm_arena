@@ -842,6 +842,12 @@ chart color. Measures:
   operation budget.
 
 All measures by model are listed under **All complexity measures by model**.
+Choose **Display → XY · score on X** to plot one point per model with match score
+on the horizontal axis (0–100%) and the selected complexity measure on the vertical
+axis. The plot follows the current match and strategy filters. Zero measurements
+remain visible; missing scores or measurements are omitted and counted below the
+chart. Model legends, keyboard tooltips, full screen and PNG export also work in
+this view. **Bars** keeps the original view.
 **Performance vs resources** can also compare scores by **Engine operations /
 turn** and **Lines of code**, in competition summaries and in workspace
 comparisons; fixed references are included for operations.

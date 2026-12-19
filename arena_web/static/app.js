@@ -94,6 +94,11 @@ function fitVisibleChartPlots() {
   const histogram=lengths && $('svg[data-plot-width]',lengths);
   if(histogram && lengths.checkVisibility() && Number(histogram.dataset.plotWidth)!==chartPlotWidth(lengths,480))
     LiveDOM.replace(lengths,fightLengthCard());
+  const complexity=$('#complexity-plot'),scatter=complexity && $('svg[data-plot-width]',complexity);
+  if(scatter && complexity.checkVisibility() && S.detail && Number(scatter.dataset.plotWidth)!==chartPlotWidth(complexity,340))
+    LiveDOM.update(complexity,complexityScatter(overviewData(S.detail),S.complexityMetric||'operations_per_turn',chartPlotWidth(complexity,340)));
+  const complexityScroll=complexity && $('.evolution-scroll',complexity),complexityHint=complexity && $('.chart-scroll-hint',complexity);
+  if(complexityHint)complexityHint.hidden=complexityScroll.scrollWidth<=complexityScroll.clientWidth+1;
 }
 document.addEventListener('toggle',event=>{
   if(event.target.matches?.('details.analysis-disclosure') && event.target.open)
@@ -3058,6 +3063,26 @@ function overviewComplexityRows(complexity, sessions) {
       lines_min:lines.length?Math.min(...lines):null,lines_max:lines.length?Math.max(...lines):null};
   });
 }
+function complexityScatter(data,metric,plotWidth=340) {
+  const measure=COMPLEXITY_MEASURES[metric],scores=new Map(data.models.map(row=>[row.model,row.score]));
+  const rows=orderCandidates(data.complexity.filter(row=>Number.isFinite(scores.get(row.model))&&Number.isFinite(row[metric])&&row[metric]>=0),row=>row.model);
+  if(!rows.length)return '<div class="overview-empty">No models with both a score and this complexity measure in the selection.</div>';
+  const W=plotWidth,H=330,L=70,R=W-24,T=38,B=270,maximum=Math.max(...rows.map(row=>row[metric]))*1.1||1;
+  const x=score=>L+(R-L)*score,y=value=>B-(B-T)*value/maximum;
+  const ticks=[0,.25,.5,.75,1];
+  const tickLabel=value=>maximum<.0001?(value===0?'0':value.toExponential(1)):
+    maximum>=1000?compactCount(value):fmt(value,Math.max(0,1-Math.floor(Math.log10(maximum))));
+  const label=row=>`${participantName(row.model)} · score ${pct(scores.get(row.model))} · ${measure.label}: ${measure.format(row[metric])}`;
+  return `<div class="evolution-scroll" role="region" aria-label="Score and AI complexity comparison" tabindex="0"><svg class="resource-scatter complexity-scatter" data-plot-width="${W}" style="width:${W}px;min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="${e(measure.label)} versus score; score on the horizontal axis">
+    <text x="${L}" y="18">${e(measure.label)}</text>
+    ${ticks.map(tick=>`<line x1="${L}" x2="${R}" y1="${y(tick*maximum)}" y2="${y(tick*maximum)}" stroke="var(--border)"/><text x="${L-10}" y="${y(tick*maximum)+4}" text-anchor="end">${e(tickLabel(tick*maximum))}</text>`).join('')}
+    ${ticks.map(tick=>`<text x="${x(tick)}" y="${B+22}" text-anchor="middle">${pct(tick)}</text>`).join('')}
+    <text x="${(L+R)/2}" y="${H-10}" text-anchor="middle">Match score (%)</text>
+    ${rows.map(row=>`<circle cx="${x(scores.get(row.model))}" cy="${y(row[metric])}" r="6" fill="${overviewColor(row.model)}" stroke="white" stroke-width="1.5" tabindex="0" aria-label="${e(label(row))}" data-chart-model="${e(row.model)}" data-chart-label="${e(label(row))}"/>`).join('')}</svg></div>
+    <p class="chart-scroll-hint" hidden>Scroll horizontally to see the full score range.</p>
+    <div class="chart-legend">${rows.map(row=>`<span tabindex="0" data-chart-model="${e(row.model)}" data-chart-label="${e(label(row))}"><i class="dot" style="background:${overviewColor(row.model)}"></i>${e(participantName(row.model))}</span>`).join('')}</div>
+    ${rows.length<data.complexity.length?`<p class="chart-note">${countLabel(data.complexity.length-rows.length,'model')} with a missing score or measurement omitted from this chart.</p>`:''}`;
+}
 function aiComplexity(d,data) {
   const metric=COMPLEXITY_MEASURES[S.complexityMetric]?S.complexityMetric:'operations_per_turn';
   const measure=COMPLEXITY_MEASURES[metric];
@@ -3066,7 +3091,7 @@ function aiComplexity(d,data) {
   const rows=data.complexity.filter(row=>Number.isFinite(row[metric]))
     .sort((a,b)=>b[metric]-a[metric]||participantName(a.model).localeCompare(participantName(b.model)));
   const maximum=Math.max(0,...rows.map(row=>row[metric]))||1;
-  const head=`<div class="overview-section-head"><h2>AI complexity</h2><div class="chart-controls">${chartActions()}<label class="field">Measure<select data-complexity-metric aria-label="AI complexity measure">${Object.entries(COMPLEXITY_MEASURES).map(([id,item])=>`<option value="${id}" ${id===metric?'selected':''}>${e(item.label)}</option>`).join('')}</select></label></div></div>`;
+  const head=`<div class="overview-section-head"><h2>AI complexity</h2><div class="chart-controls">${chartActions()}<label class="field">Display<select data-complexity-view aria-label="AI complexity display"><option value="bars" ${S.complexityView!=='points'?'selected':''}>Bars</option><option value="points" ${S.complexityView==='points'?'selected':''}>XY · score on X</option></select></label><label class="field">Measure<select data-complexity-metric aria-label="AI complexity measure">${Object.entries(COMPLEXITY_MEASURES).map(([id,item])=>`<option value="${id}" ${id===metric?'selected':''}>${e(item.label)}</option>`).join('')}</select></label></div></div>`;
   if(!data.complexity.length)return `<section class="overview-card" id="ai-complexity" data-chart-key="complexity:${e(S.run)}">${head}<div class="overview-empty">No engine operations or submitted code in this selection yet.</div></section>`;
   const runtime=metric.startsWith('operations')||metric==='limit_hits_per_fight';
   const bars=rows.length?`<div class="complexity-bars" role="list">${rows.map(row=>{
@@ -3077,7 +3102,8 @@ function aiComplexity(d,data) {
   }).join('')}</div>`:'<div class="overview-empty">No measurement for this measure in the selection.</div>';
   const details=table(['Model','Score','Ops / turn','Ops / fight','Limit hits / fight','Measured fights','Lines of code','Functions','Files','Strategies'],
     [...data.complexity].sort((a,b)=>(scores.get(b.model)??-1)-(scores.get(a.model)??-1)).map(row=>`<tr><td title="${e(row.model)}">${e(participantName(row.model))}</td><td>${score(row.model)}</td><td>${compactCount(row.operations_per_turn)}</td><td>${compactCount(row.operations_per_fight)}</td><td>${row.limit_hits_per_fight==null?'—':fmt(row.limit_hits_per_fight,2)}</td><td>${fmt(row.fights)}</td><td>${row.lines==null?'—':fmt(row.lines,0)+(row.strategies>1?` <small>${row.lines_min}–${row.lines_max}</small>`:'')}</td><td>${row.functions==null?'—':fmt(row.functions,1)}</td><td>${row.files==null?'—':fmt(row.files,1)}</td><td>${row.strategies}</td></tr>`));
-  return `<section class="overview-card" id="ai-complexity" data-chart-key="complexity:${e(S.run)}:${metric}">${head}<p class="muted">How much the submitted AIs compute and how large their code is. Engine operations are counted by the LeekScript engine for the whole team over the completed fights of this selection, then divided by fight turns or by fights. Lines of code exclude blank lines and comments and cover the entrypoint and the files it includes; values average each model's submitted strategies.</p>${bars}<details class="overview-details"><summary>All complexity measures by model</summary>${details}</details><small class="muted">Operations also depend on the opponent and on fight length. Operation-limit hits count turns where an AI exhausted its per-turn budget. Fixed references have no LLM-written code, so only their operations appear.</small></section>`;
+  const plot=S.complexityView==='points'?complexityScatter(data,metric,chartPlotWidth($('#complexity-plot'),340)):bars;
+  return `<section class="overview-card" id="ai-complexity" data-chart-key="complexity:${e(S.run)}:${metric}">${head}<p class="muted">How much the submitted AIs compute and how large their code is. Engine operations are counted by the LeekScript engine for the whole team over the completed fights of this selection, then divided by fight turns or by fights. Lines of code exclude blank lines and comments and cover the entrypoint and the files it includes; values average each model's submitted strategies.</p><div id="complexity-plot">${plot}</div><details class="overview-details"><summary>All complexity measures by model</summary>${details}</details><small class="muted">Operations also depend on the opponent and on fight length. Operation-limit hits count turns where an AI exhausted its per-turn budget. Fixed references have no LLM-written code, so only their operations appear.</small></section>`;
 }
 function overviewFilters(d,data) {
   const options=(rows,value)=>rows.map(([id,label])=>`<option value="${e(id)}" ${id===value?'selected':''}>${e(label)}</option>`).join('');
@@ -3163,6 +3189,9 @@ async function downloadChart(node) {
 function chartExportCaption(chart) {
   const score='Match score = (wins + ½ draws) ÷ fights.';
   if(chart.classList.contains('comparison-chart'))return 'Equal-weight mean of complete conversations against the same fixed opponents. Missing results are left blank.';
+  if(chart.id==='ai-complexity')return chart.querySelector('.complexity-scatter')
+    ?'X: match score (0–100%). Y: the selected complexity measure. One point per model, using the current match and strategy selection. Missing scores or measurements are omitted.'
+    :'Selected complexity measure by model, using the current match and strategy selection.';
   if(chart.id==='model-usage-cost')return 'Estimated preparation cost in USD.';
   if(chart.id==='model-usage-tokens')return 'Input + output tokens used during preparation.';
   if(chart.querySelector('.overview-matrix')) {
@@ -5745,8 +5774,8 @@ document.addEventListener("change", async (event) => {
       if(reuse)reuse.checked=false;
     } else if(n.matches('#competition-form input[name=participant]') || n.id==='competition-selected-only') {
       updateCompetitionSelection();
-    } else if(n.matches('[data-complexity-metric]')) {
-      S.complexityMetric=n.value;clearChartHover();LiveDOM.replace($('#ai-complexity'),aiComplexity(S.detail,overviewData(S.detail)));
+    } else if(n.matches('[data-complexity-metric],[data-complexity-view]')) {
+      S[n.matches('[data-complexity-view]')?'complexityView':'complexityMetric']=n.value;clearChartHover();LiveDOM.replace($('#ai-complexity'),aiComplexity(S.detail,overviewData(S.detail)));
     } else if(n.matches('[data-repetition-metric],[data-repetition-rounds]')) {
       if(n.matches('[data-repetition-rounds]'))S.repetitionRounds=n.value;else S.repetitionMetric=n.value;clearChartHover();LiveDOM.replace($('#repetition-variance'),repetitionVariance(S.detail,overviewData(S.detail)));
     } else if(n.matches('[data-resource-axis]')) {
