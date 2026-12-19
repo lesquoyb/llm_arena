@@ -89,10 +89,11 @@ class SubscriptionProviderTests(unittest.TestCase):
                   {'type': 'item.completed', 'item': {'type': 'command_execution', 'command': 'ls'}},
                   {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': json.dumps({'text': 'OK', 'tool_calls': []})}},
                   {'type': 'turn.completed', 'usage': {'input_tokens': 20, 'output_tokens': 2}}]
-        allowed = {**model('codex'), 'parameters': {'cli_tools': True}}
+        allowed = {**model('codex'), 'parameters': {'cli_tools': True, 'reasoning_effort': 'high'}}
         with patch('arena.subscription_providers.authenticated', return_value=True), patch('arena.subscription_providers.executable', return_value='codex'), patch('subprocess.Popen', return_value=process_result('\n'.join(map(json.dumps, events)))) as popen:
             result = APIProvider(allowed).respond([{'role': 'user', 'content': 'Reply OK'}], [], None)
         args = popen.call_args.args[0]
+        self.assertEqual(args[args.index('model_reasoning_effort="high"') - 1], '-c')
         self.assertEqual(result['native']['content'], 'OK')
         self.assertEqual(result['raw']['events'][1]['item']['type'], 'web_search')
         for value in ('--ignore-user-config', '--sandbox', 'read-only', '--no-subagents', 'web_search="disabled"', 'features.shell_tool=false'):
@@ -123,7 +124,7 @@ class SubscriptionProviderTests(unittest.TestCase):
         def config(value):
             result = read_json(ROOT / 'configs/offline-complete.json')
             result['models'] = [{'id': 'subscription', 'provider': 'claude-code', 'model': 'sonnet',
-                                 'api_key_env': 'ARENA_SUBSCRIPTION_UNUSED', 'parameters': {'cli_tools': value},
+                                 'api_key_env': 'ARENA_SUBSCRIPTION_UNUSED', 'parameters': {'cli_tools': value, 'reasoning_effort': 'high'},
                                  'pricing': {'date': '2026-12-19', 'currency': 'USD', 'input_per_million': '0', 'output_per_million': '0'}}]
             result['spending'] = {'allow_paid_calls': True, 'max_total_usd': '1'}
             result['budget_per_session'].update(max_input_tokens=1_000_000, max_output_tokens=100_000, max_cost_usd='1')
@@ -133,6 +134,20 @@ class SubscriptionProviderTests(unittest.TestCase):
         validate_config(config(False))
         with self.assertRaisesRegex(ArenaError, 'cli_tools must be true or false'):
             validate_config(config('yes'))
+
+    def test_cli_tools_require_an_explicit_reasoning_effort(self):
+        from arena.core import ArenaError
+        from arena.reasoning import validate_effort, validate_retry_effort
+
+        for provider in ('claude-code', 'codex'):
+            restricted = {**model(provider), 'parameters': {}}
+            allowed = {**model(provider), 'parameters': {'cli_tools': True}}
+            validate_effort(restricted, None)
+            validate_effort(allowed, 'high')
+            with self.assertRaisesRegex(ArenaError, 'Choose a reasoning effort'):
+                validate_effort(allowed, None)
+            with self.assertRaisesRegex(ArenaError, 'Choose a reasoning effort'):
+                validate_retry_effort(allowed, {}, 'provider-default')
 
     def test_missing_login_does_not_make_generation(self):
         with patch('arena.subscription_providers.executable', return_value='claude'), patch('arena.subscription_providers.authenticated', return_value=False), patch('subprocess.Popen') as popen:

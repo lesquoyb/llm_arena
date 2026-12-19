@@ -40,7 +40,13 @@ def supported_efforts(model):
 
 
 def validate_effort(model, effort):
-    if effort is None: return
+    if effort is None:
+        # A subscription CLI that keeps its own tools also reads its own configuration, where a
+        # default level may be saved (Codex's model picker saves one). Arena would neither set nor record it.
+        if model.get('provider') in ('claude-code', 'codex') and (model.get('parameters') or {}).get('cli_tools') is True:
+            raise ArenaError('Choose a reasoning effort when the CLI uses its own tools: '
+                             'Provider default would come from your CLI configuration and would not be recorded')
+        return
     if not isinstance(effort,str) or not effort.strip(): raise ArenaError('Reasoning effort must be a nonempty string')
     allowed = supported_efforts(model)
     if allowed == ():
