@@ -207,7 +207,9 @@ def listing(store, root, states, models, detail_sessions, manifest, filters, sco
                 if filters.get('round') and filters['round'] != 'all' and item['generation'] + 1 != int(filters['round']):continue
                 if filters.get('track') and item['condition'] != filters['track']:continue
                 if fkind == 'training' and sid not in session_ids:continue
-                if filters.get('opponent_model') and identity(sides[1 - side])['model'] != filters['opponent_model']:continue
+                if filters.get('opponent_model'):
+                    actual=identity(sides[1-side])['model']
+                    if filters['opponent_model'] not in {actual,re.sub(r'@[a-f0-9]{12}$','',actual)}:continue
                 entries.append(side)
             if not entries:
                 continue

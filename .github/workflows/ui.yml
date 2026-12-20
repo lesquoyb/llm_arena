@@ -31,6 +31,8 @@ jobs:
         run: |
           node scripts/test-reference-progress.cjs
           node scripts/test-progression.cjs
+      - name: Check opponent scores and matrix model visibility
+        run: node scripts/test-score-filters.cjs
       - name: Check benchmark creation and launch confirmation
         run: node scripts/test-benchmark-flow.cjs
       - name: Check run selection and score differences
@@ -49,4 +51,5 @@ jobs:
             runs/benchmark-browser/
             runs/comparison-browser/
             runs/progression-browser/
+            runs/score-browser/
           if-no-files-found: warn

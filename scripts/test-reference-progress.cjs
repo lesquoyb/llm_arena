@@ -1,7 +1,7 @@
 /* Reference progress arithmetic from synthetic recorded outcomes; no engine. */
 const assert=require('node:assert/strict');
 global.window={};require('../arena_web/static/reference-progress.js');
-const {summarize}=window.ReferenceProgress;delete global.window;
+const {summarize,historical}=window.ReferenceProgress;delete global.window;
 const refs=['easy@aaaaaaaaaaaa','hard@bbbbbbbbbbbb'];
 function fixture(repetitions=1) {
   const detail={metadata:{config:{models:[{id:'a',provider:'openai'}],scenario:{life:600},seeds:[101],final_seeds:[101]}},
@@ -80,3 +80,27 @@ const row=(rows,generation)=>rows.find(row=>row.generation===generation);
   assert.equal(row(result,1).gain,null);
 }
 console.log('Reference progress checks passed: candidate-only scores, comparable baselines, sides, failures, missing coverage, seed/rule/version changes and repetitions.');
+{
+  const {detail,matches}=fixture();
+  const selected=summarize(detail,matches,{opponent:'easy'});
+  assert.equal(row(selected,0).score,1);
+  assert.equal(row(selected,0).completed,2);
+  assert.equal(row(selected,1).gain,0);
+  assert.equal(row(selected,1).complete,true,'A selected reference requires its own two sides, not the other references');
+  assert.equal(row(summarize(detail,matches,{opponent:'other-model'}),1).score,null);
+}
+{
+  const detail={metadata:{config:{models:[{id:'a',provider:'openai'},{id:'b',provider:'gemini'}]}},sessions:[
+    {id:'a0',model:'a',generation:0,replicate:0},{id:'a0-r1',model:'a',generation:0,replicate:1},
+    {id:'b0',model:'b',generation:0,replicate:0},
+    {id:'a1',model:'a',generation:1,condition:'feedback',replicate:0,parent:'a0'},
+    {id:'a1-r1',model:'a',generation:1,condition:'feedback',replicate:1,parent:'a0-r1'}]};
+  const fight=(candidate,other,winner)=>({candidate,candidate_side:0,sides:[candidate,other],kind:'evaluation',result:{status:'completed',winner_side:winner}});
+  const matches=[fight('a1','a0',0),fight('a1','b0',1),fight('a1-r1','a0-r1',1),fight('a1','a0-r1',0)];
+  assert.equal(historical(detail,matches)[0].own_initial.score,.5);
+  assert.equal(historical(detail,matches,{replicate:'1'})[0].own_initial.score,1);
+  assert.equal(historical(detail,matches,{replicate:'2'})[0].own_initial.score,0);
+  assert.equal(historical(detail,matches,{opponent:'b'})[0].own_initial.score,null);
+  assert.equal(historical(detail,matches,{opponent:'b'})[0].previous_pool.score,0);
+}
+console.log('Opponent targeting checks passed: reference cohorts, historical parents/pools and selected repetitions.');

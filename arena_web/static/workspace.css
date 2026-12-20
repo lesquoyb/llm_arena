@@ -442,7 +442,6 @@ body[data-view=editor] main { padding-bottom:140px; }
 #activity-page { max-width:1440px; margin:auto; }
 #activity-page .competition-activity { margin-top:0; }
 .matrix-axis { text-align:left; color:var(--ink); white-space:nowrap; }
-.matrix-relation { display:block; font-size:10px; font-weight:600; margin-bottom:3px; }
 .overview-cell-results { white-space:nowrap; }
 .overview-matrix thead th { position:sticky; top:0; background:var(--paper); z-index:2; }
 .overview-matrix tbody th { position:sticky; left:0; background:var(--paper); z-index:1; }

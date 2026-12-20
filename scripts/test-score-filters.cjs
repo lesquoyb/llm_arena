@@ -1,0 +1,124 @@
+/* Benchmark-wide opponent score filters and model visibility in matrix PNGs. */
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {spawn}=require('node:child_process');
+const {chromium}=require('playwright');
+const root=path.resolve(__dirname,'..'),artifacts=process.env.ARENA_UI_ARTIFACTS||path.join(root,'runs','score-browser');
+async function main(){
+  fs.mkdirSync(artifacts,{recursive:true});
+  const server=spawn(process.env.ARENA_UI_TEST_PYTHON||'python',[path.join(__dirname,'progression-browser-fixture.py')],{cwd:root,env:{...process.env,PYTHONUTF8:'1'},stdio:['ignore','pipe','inherit']});
+  let browser;
+  try{
+    const url=await new Promise((resolve,reject)=>{
+      let output='';const timer=setTimeout(()=>reject(Error('Fixture startup timed out')),20000);
+      server.stdout.on('data',chunk=>{output+=chunk;if(output.includes('\n')){clearTimeout(timer);resolve(JSON.parse(output.split('\n')[0]).url);}});
+      server.once('exit',code=>{clearTimeout(timer);reject(Error('Fixture exited '+code));});
+    });
+    browser=await chromium.launch({headless:true,...(process.env.ARENA_BROWSER_EXECUTABLE?{executablePath:process.env.ARENA_BROWSER_EXECUTABLE}:{})});
+    const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.goto(url+'/#view=run&run=progression&tab=summary');
+    await page.waitForFunction(()=>S.overviewProgression?.length&&document.querySelector('[aria-label="Score against"]'));
+    const target=page.getByLabel('Score against',{exact:true}),matrix=page.locator('#results-confrontations');
+    const data=()=>page.evaluate(()=>{const data=overviewData(S.detail);return{models:data.models.map(row=>[row.model,row.score,row.completed]),history:data.history.map(row=>[row.model,row.generation,row.score]),sessions:data.sessions.map(row=>row.model)};});
+    const original=await data();
+    const openModels=async()=>{if(!await matrix.locator('.matrix-visibility').evaluate(node=>node.open))await matrix.locator('.matrix-visibility > summary').click();};
+    await openModels();
+    await matrix.locator('[name=matrix-model][value=a]').uncheck();
+    assert(await matrix.getByRole('button',{name:'Export PNG',exact:true}).isDisabled(),'No pair remains in a two-model matrix');
+    assert.deepEqual((await data()).models,original.models,'Matrix visibility never changes scores');
+    await matrix.getByRole('button',{name:'Show all',exact:true}).click();
+    assert(await matrix.locator('[name=matrix-model][value=a]').isChecked());
+    await target.selectOption('fixed-passive');
+    assert.equal(await page.getByLabel('Overview matches',{exact:true}).inputValue(),'evaluation','A baseline reference automatically selects its recorded evaluations');
+    const against=await data();
+    assert.deepEqual(against.models,[['a',.6,10],['b',.5,10]]);
+    assert.match(await page.locator('#results-ranking h2').innerText(),/fixed-passive/);
+    assert.match(await page.locator('#results-progression').innerText(),/Score by round/);
+    await openModels();
+    await matrix.locator('[name=matrix-model][value=a]').uncheck();
+    const exportMatrix=async()=>matrix.evaluate(node=>{
+      const {svg}=prepareChartImage(node,'Matrix',[],chartExportCaption(node));
+      const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
+      return [...doc.querySelectorAll('.overview-matrix th abbr')].map(node=>node.getAttribute('title'));
+    });
+    assert(!(await exportMatrix()).includes('a'));
+    assert((await exportMatrix()).includes('b'));
+    await page.getByLabel('Matrix grouping',{exact:true}).selectOption('versions');
+    assert(!await matrix.locator('tbody th').evaluateAll(nodes=>nodes.some(node=>node.textContent.trim().startsWith('a'))),'Hidden models remain hidden in strategy-version grouping');
+    await matrix.getByRole('button',{name:'Show all',exact:true}).click();
+    assert(await matrix.locator('[name=matrix-model][value=a]').isChecked());
+    await matrix.getByRole('button',{name:'Hide all',exact:true}).click();
+    assert.equal(await matrix.locator('[name=matrix-model]:checked').count(),0);
+    assert(await matrix.getByRole('button',{name:'Export PNG',exact:true}).isDisabled());
+    await matrix.getByRole('button',{name:'Show all',exact:true}).click();
+    const identity=await page.evaluate(()=>{
+      const saved=overviewSettings().matrixHidden;
+      const data={scope:{matrix:'models'},matrix:[{who:'model-r1',other:'b'}]};
+      const models=matrixModels(data);
+      overviewSettings().matrixHidden=['model-r1'];
+      const remaining=matrixVisibleRows(data).length;
+      overviewSettings().matrixHidden=saved;
+      return {models,remaining};
+    });
+    assert(identity.models.includes('model-r1'),'A model name ending in -r1 is not a strategy version');
+    assert.equal(identity.remaining,0);
+    await page.getByLabel('Matrix grouping',{exact:true}).selectOption('models');
+    // Both native and fallback fullscreen preserve the picker and its selection.
+    await matrix.getByRole('button',{name:'Full screen',exact:true}).click();
+    await page.waitForFunction(()=>document.fullscreenElement||document.querySelector('.chart-expanded'));
+    await openModels();await matrix.locator('[name=matrix-model][value=a]').uncheck();
+    assert(await page.evaluate(()=>!!document.fullscreenElement||!!document.querySelector('.chart-expanded')));
+    const downloaded=page.waitForEvent('download');
+    await matrix.getByRole('button',{name:'Export PNG',exact:true}).click();
+    await (await downloaded).saveAs(path.join(artifacts,'matrix-hidden.png'));
+    assert(!(await exportMatrix()).includes('a'));
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>!document.fullscreenElement&&!document.querySelector('.chart-expanded'));
+    await matrix.evaluate(node=>node.requestFullscreen=undefined);
+    await matrix.getByRole('button',{name:'Full screen',exact:true}).click();
+    await page.waitForFunction(()=>!!document.querySelector('.chart-expanded'));
+    await openModels();await matrix.locator('[name=matrix-model][value=a]').check();
+    assert(await matrix.evaluate(node=>node.classList.contains('chart-expanded')));
+    await matrix.getByRole('button',{name:'Exit full screen',exact:true}).click();
+    assert(!await page.locator('body').evaluate(node=>node.classList.contains('chart-focus-open')));
+    // Prices and error counts use the same scored strategies, not unrelated versions.
+    await page.locator('#analysis-resources > summary').click();
+    await page.waitForFunction(()=>S.overviewFaults?.sessions?.length===10);
+    const points=await page.evaluate(()=>overviewResourcePoints(S.detail,overviewData(S.detail)).map(row=>({model:row.model,score:row.score,cost:row.cost,errors:row.errors,compilations:row.compilations})));
+    assert.deepEqual(points.map(row=>({...row,cost:Number(row.cost.toFixed(8))})),[{model:'a',score:.6,cost:.44,errors:2,compilations:1},{model:'b',score:.5,cost:.1,errors:0,compilations:0}]);
+    const resources=page.locator('.resource-chart');
+    await resources.locator('[data-resource-axis]').selectOption('cost');
+    assert.equal(await resources.locator('circle').count(),2);
+    await resources.locator('[data-resource-axis]').selectOption('errors');
+    assert.equal(await resources.locator('circle').count(),2,'Zero errors remain measurable in XY');
+    const exported=await resources.evaluate(node=>prepareChartImage(node,'Score vs errors',[scoreBasisLabel()],chartExportCaption(node)).svg);
+    assert(exported.includes('Against fixed-passive'));
+    await page.locator('#analysis-diagnostics > summary').click();
+    await page.getByLabel('AI complexity display',{exact:true}).selectOption('points');
+    assert.equal(await page.locator('.complexity-scatter circle').count(),2);
+    const lineage=await page.evaluate(()=>[...lineageScores()].map(([id,row])=>[id,row.points/row.completed]));
+    assert(lineage.some(([id,score])=>id==='a-r0'&&score===0));
+    assert(lineage.some(([id,score])=>id==='a-r0-g2-feedback'&&score===1));
+    await page.getByLabel('Progression comparison',{exact:true}).selectOption('reference_gain');
+    assert.deepEqual(await page.evaluate(()=>learningProgressionData(S.detail,'reference_gain').history.filter(row=>row.model==='a').map(row=>row.score)),[0,.5,.5,1,1]);
+    await page.getByLabel('Progression comparison',{exact:true}).selectOption('match_score');
+    await target.selectOption('b');
+    assert.equal(await page.getByLabel('Overview matches',{exact:true}).inputValue(),'competition');
+    assert.deepEqual((await data()).models,[['a',.8,10]]);
+    assert((await data()).sessions.every(model=>model==='a'));
+    await target.selectOption('');
+    assert.deepEqual((await data()).models,original.models,'Overall restores original scores');
+    await target.selectOption('fixed-passive');
+    for(const width of [1440,390,320]){
+      await page.setViewportSize({width,height:1000});
+      await page.evaluate(()=>document.activeElement?.blur());
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Page overflow at '+width);
+      await page.screenshot({path:path.join(artifacts,`opponent-scores-${width}.png`),fullPage:true});
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Score filter browser checks passed: matrix masks on both axes, PNG/native/fallback fullscreen, global/opponent scores, prices/errors, complexity, lineages, reference gain, reset and mobile.');
+  }finally{await browser?.close();server.kill();}
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

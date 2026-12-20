@@ -17,6 +17,7 @@
     if(node.nodeType!==1) {if(node.nodeValue!==next.nodeValue)node.nodeValue=next.nodeValue;return;}
     if(node.hasAttribute('data-live-preserve')&&next.hasAttribute('data-live-preserve'))return;
     const focused=node===document.activeElement;
+    const expanded=node.classList.contains('chart-expanded');
     // Mutating options while a native picker is open closes it on some hosts.
     // Deferred options are picked up by the next refresh after focus leaves.
     if(node.tagName==='SELECT'&&focused)return;
@@ -33,6 +34,7 @@
       if(control&&['value','checked','selected'].includes(attribute.name))continue;
       if(node.getAttribute(attribute.name)!==attribute.value)node.setAttribute(attribute.name,attribute.value);
     }
+    if(expanded)node.classList.add('chart-expanded');
     if(!node.hasAttribute('data-live-preserve')&&node.tagName!=='TEXTAREA'&&node.tagName!=='INPUT')children(node,next);
     if(control) {
       if(node.tagName!=='SELECT'||[...node.options].some(option=>option.value===value))node.value=value;

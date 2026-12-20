@@ -39,7 +39,7 @@ function repetitionVariance(d,data) {
       loadRepetitionFixtures(key,{run:S.run,source:data.scope.source,stage});
       return `<section class="overview-card" id="repetition-variance"><div class="overview-section-head"><h2>Variation between repetitions</h2></div><p class="muted">Loading repetition fixtures…</p></section>`;
     }
-    observations=S.repetitionFixtures.observations;
+    observations=S.repetitionFixtures.observations.filter(row=>scoreOpponentMatches(row.opponent,data.scope));
   }
   const byRound=RepetitionStats.summarize(sessions,observations,metric);
   const all=S.repetitionRounds==='all';

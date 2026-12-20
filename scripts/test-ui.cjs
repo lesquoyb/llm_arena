@@ -1412,8 +1412,9 @@ async function main() {
     await page.getByRole("heading", { name: "Model ranking" }).waitFor();
     await page.goto(url + "/#view=run&run=one");
     await page.getByRole("heading", { name: "Model ranking" }).waitFor();
-    // Match category stays above charts; grouping belongs to the matrix.
-    assert.equal(await page.locator(".overview-filters select").count(), 1);
+    // Match category and opponent-score selection stay above the charts.
+    assert.equal(await page.getByLabel('Overview matches',{exact:true}).count(),1);
+    assert.equal(await page.getByLabel('Score against',{exact:true}).count(),1);
     assert.equal(await page.locator('#results-confrontations [data-overview-filter=matrix]').count(), 1);
     assert.equal(await page.locator(".overview-details[open]").count(), 0);
     // Evolution defaults to grouped bars; the line chart is a display option.

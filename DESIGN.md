@@ -43,6 +43,10 @@ palette. Match-matrix green/red retains its row-versus-column meaning.
   match scores, own initial/previous versions, the previous pool and reference-only
   scores/gains. Gain requires a complete, comparable fixed-reference cohort.
   Expanded charts and their explanations use the available width.
+- In benchmark monitoring, Score can target an opponent across score charts.
+  Show the opponent in chart context and exports; absent fights stay unknown.
+  Matrix model visibility removes both axes and its PNG only, without changing
+  other scores. Keep these two controls independent.
 - Comparison starts with a searchable, ruled run list, folded after submission.
   Show per-run scores and signed percentage-point differences against an explicit
   reference first. Keep incompatible protocols separate, missing scores blank,

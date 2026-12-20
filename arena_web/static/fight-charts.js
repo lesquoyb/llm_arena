@@ -84,11 +84,13 @@ function lengthRow(label,total,value,classes,model,color) {
 /* Strategy lineages: every submitted version placed at its round and tournament score, linked to its parent. */
 function lineageScores() {
   const scores=new Map();
+  const scope=overviewSettings();
   for(const match of S.overviewMatches||[]) {
-    if(match.kind!=='competition'||match.mirror)continue;
+    if(match.mirror||(scope.scoreOpponent?!matchCategory(match,scope.source):match.kind!=='competition'))continue;
     const weight=match.count||1;
     const sameModel=overviewIdentity(match.sides[0]).model===overviewIdentity(match.sides[1]).model;
     match.sides.forEach((id,side)=>{
+      if(scope.scoreOpponent&&(!scoreOpponentMatches(match.sides[1-side],scope)||!overviewEntries(match,scope.source==='references').some(item=>item.side===side)))return;
       const row=scores.get(id)||{points:0,completed:0,sameModelFights:0};
       if(match.result.status==='completed') {
         row.completed+=weight;
@@ -119,5 +121,5 @@ function lineageChart(d,data) {
     dots+=`<circle cx="${x(node.generation)+jitter(node)}" cy="${y(node.score)}" r="4.5" fill="${node.condition==='control'?'#fff':color}" stroke="${color}" stroke-width="1.8" tabindex="0" data-chart-model="${e(node.model)}" data-chart-label="${e(label)}"/>`;
   }
   const models=orderCandidates(new Set(nodes.map(node=>node.model)),id=>id);
-  return `<section class="overview-card" id="strategy-lineages">${head}<p class="muted">Each point shows one submitted strategy’s tournament score (wins + ½ draws, divided by completed fights), including fights against other repetitions of the same model. Lines join a version to its parent strategies. Solid lines and filled points: with feedback; dashed lines and hollow points: without feedback. Hover a model to follow its descendants.</p><div class="chart-filterable" data-chart-key="lineage:${e(S.run)}"><div class="evolution-scroll"><svg class="lineage-chart" style="min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Strategy lineages across rounds">${[0,.25,.5,.75,1].map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#e0e7e4"/><text x="${L-7}" y="${y(v)+4}" text-anchor="end">${pct(v)}</text>`).join('')}${rounds.map(round=>`<text x="${x(round)}" y="${B+24}" text-anchor="middle">Round ${round+1}</text>`).join('')}${edges}${dots}</svg></div><div class="overview-legend">${models.map(model=>`<span tabindex="0" data-chart-model="${e(model)}"><i style="background:${overviewColor(model)}"></i>${e(participantName(model))}</span>`).join('')}</div></div></section>`;
+  return `<section class="overview-card" id="strategy-lineages">${head}<p class="muted">${data.scope.scoreOpponent?`Each point shows one submitted strategy’s score against ${e(participantName(data.scope.scoreOpponent))} in the selected match category.`:'Each point shows one submitted strategy’s tournament score (wins + ½ draws, divided by completed fights), including fights against other repetitions of the same model.'} Lines join a version to its parent strategies. Solid lines and filled points: with feedback; dashed lines and hollow points: without feedback. Hover a model to follow its descendants.</p><div class="chart-filterable" data-chart-key="lineage:${e(S.run)}"><div class="evolution-scroll"><svg class="lineage-chart" style="min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Strategy lineages across rounds">${[0,.25,.5,.75,1].map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#e0e7e4"/><text x="${L-7}" y="${y(v)+4}" text-anchor="end">${pct(v)}</text>`).join('')}${rounds.map(round=>`<text x="${x(round)}" y="${B+24}" text-anchor="middle">Round ${round+1}</text>`).join('')}${edges}${dots}</svg></div><div class="overview-legend">${models.map(model=>`<span tabindex="0" data-chart-model="${e(model)}"><i style="background:${overviewColor(model)}"></i>${e(participantName(model))}</span>`).join('')}</div></div></section>`;
 }

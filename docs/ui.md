@@ -288,6 +288,22 @@ chooses Tournament, Fixed baseline or Previous-round comparisons. The model filt
 selects the candidate; its opponents stay visible. **Grouping** in the matrix
 switches between models and individual strategy versions.
 
+In benchmark monitoring, **Score → Overall · selected matches** keeps the normal
+score. **Against …** limits the score charts to the chosen opposing model or fixed
+reference, across its recorded versions in the selected match category. It drives
+ranking, progression, score/resource plots, complexity, repetition variability and
+lineages. If a reference has no tournament fights, the picker switches Matches to
+its recorded evaluations; clearing the opponent restores the earlier category.
+No new fights or model calls are launched. Models without measured results stay
+unknown. Preparation resources in score/resource plots use the strategies in that
+score selection, and the opponent is named in chart context and PNG exports.
+
+The pairwise matrix keeps its own scores. Open **Models · … shown** to hide models
+from both rows and columns, including all their strategy versions. **Show all** and
+**Hide all** restore or clear the display. This preference survives filtering and
+navigation within the run; it changes the matrix and its PNG, not other scores.
+PNG export is disabled while every matching pair is hidden.
+
 The default view leads with model ranking, progression by round and the head-to-head
 matrix. Selection totals follow these comparisons. Resource analyses, detailed
 metrics, conversations, accounting and methodology expand on demand. Numeric
@@ -1104,6 +1120,12 @@ zero denominators are excluded rather than displayed as infinite efficiency.
 **Display > Points** keeps the original score-versus-resource scatter view.
 These displays use the same observations and do not aggregate models into bins. Chart marks and legend
 items use a single custom tooltip; native browser titles are suppressed there.
+In benchmark monitoring, **Compare by → Tool call errors / Compilation failures**
+also plots the selected score against mean recorded preparation failures per
+strategy. These are preparation attempts, not combat runtime errors. XY keeps
+measured zero errors; missing diagnostics remain unknown. Efficiency bars exclude
+zero denominators. The common **Score** picker can target a reference while these
+axes compare the LLMs' prices, errors, operations, time or other recorded resources.
 
 ### Learning progress
 

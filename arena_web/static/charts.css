@@ -22,6 +22,20 @@
 .chart-method > div { width: 100%; padding-top: 8px; line-height: 1.65; }
 .progression-choice { display: grid; gap: 6px; margin-bottom: 14px; color: var(--muted); font-size: 12px; }
 .progression-choice select { width: 100%; min-width: 0; }
+.matrix-visibility { margin-block: 4px 18px; }
+.matrix-visibility > summary { cursor: pointer; width: fit-content; font-size: 12px; }
+.matrix-visibility > div { padding-block: 16px; border-bottom: 1px solid var(--border); }
+.matrix-model-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); gap: 6px 20px; max-height: 280px; overflow-y: auto; margin-block: 12px; }
+.matrix-model-list > label { min-width: 0; min-height: 40px; font-size: 13px; }
+.matrix-model-list span { overflow-wrap: anywhere; }
+.matrix-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+.matrix-legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.matrix-key { width: 10px; height: 10px; flex: none; border-radius: 2px; }
+.matrix-key-row { background: #26836a; }
+.matrix-key-column { background: #bc3b50; }
+.matrix-key-even { background: #717b91; }
+.matrix-visibility small { display: block; color: var(--muted); font-size: 12px; }
+.score-opponent-control select { min-width: 0; }
 :is(:fullscreen,.chart-expanded) :is(.chart-note,.chart-method,.chart-method > div,.chart-subtitle,.overview-caption,.progression-availability) { max-width: none; }
 .chart-method p { margin-bottom: 10px; }
 .text-action { border: 0; border-radius: 3px; background: none; padding: 0; color: var(--blue); font: inherit; text-decoration: underline; text-underline-offset: 3px; }
@@ -48,7 +62,6 @@
 .overview-matrix tbody th[style*="--model-color"] { border-left: 0; padding-left: 8px; }
 .overview-matrix thead th[style*="--model-color"] { border-bottom: 1px solid var(--border); }
 .overview-no-match { color: var(--muted); }
-.matrix-relation { font-size: 11px; font-weight: 400; color: var(--ink); margin-bottom: 4px; }
 .overview-matrix .overview-cell-score { font-size: 18px; line-height: 1.5; }
 .overview-matrix .overview-cell-results { color: var(--ink); margin-top: 4px; font-size: 12px; gap: 4px; white-space: normal; }
 .overview-matrix .overview-cell-results a { display: inline-block; }

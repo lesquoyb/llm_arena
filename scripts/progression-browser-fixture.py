@@ -5,7 +5,7 @@ import sys
 
 ROOT=Path(__file__).resolve().parent.parent
 sys.path[:0]=[str(ROOT),str(ROOT/'tests')]
-from arena.core import scratch_directory,read_json,write_json
+from arena.core import scratch_directory,read_json,write_json,submission
 from arena.experiment import Journal
 from arena_web.data import Store
 from arena_web.server import Application,Server
@@ -26,9 +26,19 @@ def main():
             for model in ['a','b']:
                 for condition in (['initial'] if generation==0 else ['control','feedback']):
                     state={'model':model,'replicate':0,'generation':generation,'condition':condition,'history':[],
-                           'status':'submitted','calls':0,'steps':0,'wall_seconds':1,'cost_spent':'0'}
+                           'status':'submitted','calls':1,'steps':3,'wall_seconds':1,
+                           'cost_spent':f'{.2*(generation+1) if model=="a" else .1:.2f}'}
+                    source=root/'sessions'/sid(model,generation,condition)/'submission'
+                    source.mkdir(parents=True,exist_ok=True)
+                    (source/'main.leek').write_text(f'var round = {generation}\n',encoding='utf-8')
+                    state['submission']=submission(source)
                     if generation:state['parent']=sid(model,generation-1,condition)
                     journal.save(sid(model,generation,condition),state,'synthetic_fixture',{})
+                    for _ in range(2):
+                        journal.save(sid(model,generation,condition),state,'tool_reserved',{'name':'read_file','arguments':{}})
+                        journal.save(sid(model,generation,condition),state,'tool_result',{'error':'Synthetic missing file'} if model=='a' else {'content':'Synthetic content'})
+                    journal.save(sid(model,generation,condition),state,'tool_reserved',{'name':'analyze','arguments':{}})
+                    journal.save(sid(model,generation,condition),state,'tool_result',{'status':'invalid' if model=='a' else 'valid'})
         journal.db.close()
         count=0
         def fight(stage,candidate,opponent,side,win,reference=True):

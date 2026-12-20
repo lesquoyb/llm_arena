@@ -148,6 +148,10 @@ class IndexedOverviewTests(unittest.TestCase):
             model_wins = store.fight_page('run', {**filters,'entrant_model':'model'}, {})['matches']
             self.assertEqual([row['path'] for row in reference_wins], [f'{stage}/matches/1'])
             self.assertEqual([row['path'] for row in model_wins], [f'{stage}/matches/0'])
+            by_reference_name=store.fight_page('run',{**filters,'entrant_model':'model','opponent_model':'rush-reference'}, {})['matches']
+            by_reference_version=store.fight_page('run',{**filters,'entrant_model':'model','opponent_model':ref}, {})['matches']
+            self.assertEqual(by_reference_name,model_wins)
+            self.assertEqual(by_reference_version,model_wins)
             exact = store.fight_page('run', {**filters,'stage':stage,'entrant':ref,'opponent':model}, {})['matches']
             self.assertEqual(exact, reference_wins)
             self.assertFalse(store.fight_page('run', {'kind':'competition'}, {})['matches'])
