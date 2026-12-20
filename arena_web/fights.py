@@ -68,12 +68,12 @@ def groups(store, root, states, models):
     policy = settings(root)
     rows = store.fight_index.stage_groups(root, stage_seeds=evaluation_seeds(policy))
     training = store.fight_index.query(root, 'SELECT a,b,status,winner,modified FROM fights WHERE run=? AND kind=?', ('training',))
-    ids = {};stage_ids = {};merged = {}
+    ids = {};stage_ids = {};merged = {};seeds_by_group = {}
     def ref(table, value):
         if value not in table:
             table[value] = len(table)
         return table[value]
-    for kind, stage, mirror, a, b, candidate, candidate_side, status, winner, count, cached, _, ops_a, ops_b, turns, measured, limits_a, limits_b in rows:
+    for kind, stage, mirror, a, b, candidate, candidate_side, status, winner, count, cached, _, ops_a, ops_b, turns, measured, limits_a, limits_b, seed_list in rows:
         if hidden_from_results(stage, kind, (a, b), states, policy):
             continue
         completed = status == 'completed'
@@ -87,6 +87,7 @@ def groups(store, root, states, models):
         key = (KINDS.index(kind), ref(stage_ids, stage), mirror, ref(ids, a), ref(ids, b),
                ref(ids, candidate) if candidate is not None else -1, -1 if candidate_side is None else candidate_side)
         counts = merged.setdefault(key, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        seeds_by_group.setdefault(key,set()).update(seed_value(value) if value else None for value in (seed_list or '').split(','))
         index = 3 if not completed else 2 if winner == -1 else winner
         counts[index] += count
         counts[4] += cached
@@ -110,6 +111,7 @@ def groups(store, root, states, models):
                         'operations_a', 'operations_b', 'measured_turns', 'measured_fights', 'operation_limit_hits_a', 'operation_limit_hits_b'],
             'kinds': list(KINDS), 'stages': list(stage_ids), 'ids': names,
             'rows': [[*key, *counts[:5], flag, *counts[5:]] for (key, counts), flag in zip(merged.items(), previous)],
+            'group_seeds': [sorted(seeds_by_group[key],key=str) for key in merged],
             'training_matches': sessions_training}
 
 
@@ -357,10 +359,12 @@ def fixtures(store, root, states, models, source, stage=None):
 def expand(summary):
     """Pseudo-fights carrying a count, one per stored outcome of a group."""
     kinds, stages, ids = summary['kinds'], summary['stages'], summary['ids']
-    for kind, stage, mirror, a, b, candidate, side, wins_a, wins_b, draws, failures, cached, previous, *measured in summary['rows']:
+    for index,row in enumerate(summary['rows']):
+        kind, stage, mirror, a, b, candidate, side, wins_a, wins_b, draws, failures, cached, previous, *measured = row
         base = {'kind': kinds[kind], 'stage': stages[stage], 'mirror': bool(mirror), 'sides': [ids[a], ids[b]],
                 'candidate': ids[candidate] if candidate >= 0 else None, 'candidate_side': side if side >= 0 else None,
-                'previous_round_comparison': bool(previous)}
+                'previous_round_comparison': bool(previous),
+                'seeds': summary['group_seeds'][index] if 'group_seeds' in summary else None}
         # Group-level operation totals ride on the first outcome only, so sums never double count.
         operations = operation_totals(measured)
         for count, result in ((wins_a, {'status': 'completed', 'winner_side': 0}), (wins_b, {'status': 'completed', 'winner_side': 1}),

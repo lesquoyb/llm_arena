@@ -56,12 +56,14 @@ class OperationGroupTests(unittest.TestCase):
             # Same pair, reversed sides: folded into the a-vs-b group with its operations swapped back.
             record('two', ['b', 'a'], 1, (30, 3000), 6)
             groups = store.fight_groups('run')
+            self.assertEqual(groups['group_seeds'],[[1,2]])
             self.assertEqual(groups['columns'][-6:], ['operations_a', 'operations_b', 'measured_turns', 'measured_fights',
                                                       'operation_limit_hits_a', 'operation_limit_hits_b'])
             [row] = groups['rows']
             self.assertEqual(groups['ids'][row[3]], 'a')
             self.assertEqual(row[13:], [4000, 40, 10, 2, 1, 0])
             expanded = list(expand(groups))
+            self.assertTrue(all(match['seeds']==[1,2] for match in expanded))
             self.assertEqual(sum(match['count'] for match in expanded), 2)
             # Totals ride on one outcome only, so per-model sums do not double count.
             carried = [match['operations'] for match in expanded if 'operations' in match]

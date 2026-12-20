@@ -50,6 +50,9 @@ palette. Match-matrix green/red retains its row-versus-column meaning.
 - Keep matrix cells and headers dense, with complete names wrapping naturally.
   PNG exports size columns from the visible names, with readable type independent
   of the current desktop/mobile viewport.
+- Matrix context reports observed rounds, repetitions, distinct seeds and unique
+  recorded fights for visible pairs, including in PNGs. Keep failures separate
+  and avoid substituting planned settings for observed coverage.
 - Comparison starts with a searchable, ruled run list, folded after submission.
   Show per-run scores and signed percentage-point differences against an explicit
   reference first. Keep incompatible protocols separate, missing scores blank,

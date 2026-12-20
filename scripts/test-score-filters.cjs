@@ -23,9 +23,13 @@ async function main(){
     const target=page.getByLabel('Score against',{exact:true}),matrix=page.locator('#results-confrontations');
     const data=()=>page.evaluate(()=>{const data=overviewData(S.detail);return{models:data.models.map(row=>[row.model,row.score,row.completed]),history:data.history.map(row=>[row.model,row.generation,row.score]),sessions:data.sessions.map(row=>row.model)};});
     const original=await data();
+    const coverage=()=>page.evaluate(()=>matrixCoverage(overviewData(S.detail)));
+    assert.deepEqual(await coverage(),{fights:10,failed:0,rounds:3,seeds:1,unknownSeeds:false,repetitions:[1,1]});
+    assert.match(await matrix.locator('[data-matrix-coverage]').innerText(),/3 rounds.*1 rep \/ model.*1 distinct seed.*10 recorded fights/);
     const openModels=async()=>{if(!await matrix.locator('.matrix-visibility').evaluate(node=>node.open))await matrix.locator('.matrix-visibility > summary').click();};
     await openModels();
     await matrix.locator('[name=matrix-model][value=a]').uncheck();
+    assert.equal((await coverage()).fights,0);
     assert(await matrix.getByRole('button',{name:'Export PNG',exact:true}).isDisabled(),'No pair remains in a two-model matrix');
     assert.deepEqual((await data()).models,original.models,'Matrix visibility never changes scores');
     await matrix.getByRole('button',{name:'Show all',exact:true}).click();
@@ -33,11 +37,13 @@ async function main(){
     await target.selectOption('fixed-passive');
     assert.equal(await page.getByLabel('Overview matches',{exact:true}).inputValue(),'evaluation','A baseline reference automatically selects its recorded evaluations');
     const against=await data();
+    assert.equal((await coverage()).fights,68,'Matrix totals do not follow the separate opponent-score filter');
     assert.deepEqual(against.models,[['a',.6,10],['b',.5,10]]);
     assert.match(await page.locator('#results-ranking h2').innerText(),/fixed-passive/);
     assert.match(await page.locator('#results-progression').innerText(),/Score by round/);
     await openModels();
     await matrix.locator('[name=matrix-model][value=a]').uncheck();
+    assert.equal((await coverage()).fights,30,'Only the displayed pairs enter matrix totals');
     const exportMatrix=async()=>matrix.evaluate(node=>{
       const {svg}=prepareChartImage(node,'Matrix',[],chartExportCaption(node));
       const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
@@ -45,7 +51,11 @@ async function main(){
     });
     assert(!(await exportMatrix()).includes('a'));
     assert((await exportMatrix()).includes('b'));
+    const matrixExport=await matrix.evaluate(node=>prepareChartImage(node,'Matrix',[],chartExportCaption(node)).svg);
+    assert(matrixExport.includes('30 recorded fights')&&matrixExport.includes('3 rounds')&&matrixExport.includes('1 distinct seed'));
+    assert(!matrixExport.includes('Each cell')&&!matrixExport.includes('Read the row'));
     await page.getByLabel('Matrix grouping',{exact:true}).selectOption('versions');
+    assert.equal((await coverage()).fights,34,'Strategy grouping also includes its displayed same-model comparisons');
     assert(!await matrix.locator('tbody th').evaluateAll(nodes=>nodes.some(node=>node.textContent.trim().startsWith('a'))),'Hidden models remain hidden in strategy-version grouping');
     await matrix.getByRole('button',{name:'Show all',exact:true}).click();
     assert(await matrix.locator('[name=matrix-model][value=a]').isChecked());
@@ -111,12 +121,34 @@ async function main(){
     await target.selectOption('');
     assert.deepEqual((await data()).models,original.models,'Overall restores original scores');
     await target.selectOption('fixed-passive');
+    await page.getByLabel('Competition round',{exact:true}).selectOption('2');
+    await page.waitForFunction(()=>document.querySelector('[data-matrix-coverage]')?.textContent.includes('28 recorded fights'));
+    assert.equal((await coverage()).rounds,1);
+    assert.match(await matrix.locator('[data-matrix-coverage]').innerText(),/1 round.*28 recorded fights/);
+    await page.getByLabel('Competition round',{exact:true}).selectOption('');
+    await page.waitForFunction(()=>document.querySelector('[data-matrix-coverage]')?.textContent.includes('68 recorded fights'));
     for(const width of [1440,390,320]){
       await page.setViewportSize({width,height:1000});
       await page.evaluate(()=>document.activeElement?.blur());
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Page overflow at '+width);
       await page.screenshot({path:path.join(artifacts,`opponent-scores-${width}.png`),fullPage:true});
     }
+    const counted=await page.evaluate(()=>{
+      const state=overviewSettings(),saved=state.matrixHidden;state.matrixHidden=[];
+      const make=(stage,ids,seeds,count,failed,reps)=>({match:{stage,sides:ids,seeds,count,result:{status:failed?'failed':'completed'}},
+        entries:[{id:ids[0],model:'a',replicate:reps[0],side:0},{id:ids[1],model:'b',replicate:reps[1],side:1}]});
+      const data={scope:{matrix:'models'},matrix:[{who:'a',other:'b'},{who:'b',other:'a'}],matrixSelected:[
+        make('tournament',['a-r0','b-r0'],[101,202],4,false,[0,0]),
+        make('g1-tournament',['a-r1','b-r0'],[202,303],2,true,[1,0])]};
+      const actual=matrixCoverage(data),text=matrixCoverageText(data);
+      delete data.matrixSelected[1].match.seeds;
+      const partial=matrixCoverageText(data);
+      state.matrixHidden=saved;
+      return {actual,text,partial};
+    });
+    assert.deepEqual(counted.actual,{fights:6,failed:2,rounds:2,seeds:3,unknownSeeds:false,repetitions:[2,1]});
+    assert.match(counted.text,/1–2 reps \/ model.*3 distinct seeds.*6 recorded fights \(2 failed\)/);
+    assert.match(counted.partial,/2 known seeds/);
     // Twelve long model names fit on desktop; exported names use their own width.
     await page.setViewportSize({width:1440,height:1000});
     const names=await page.evaluate(()=>{

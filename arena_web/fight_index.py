@@ -401,7 +401,8 @@ class FightIndex:
                                          "coalesce(sum(CASE WHEN status='completed' AND ops_a IS NOT NULL AND ops_b IS NOT NULL AND turns>0 THEN ops_b END),0),"
                                          "coalesce(sum(CASE WHEN status='completed' AND ops_a IS NOT NULL AND ops_b IS NOT NULL AND turns>0 THEN turns END),0),"
                                          "coalesce(sum(CASE WHEN status='completed' AND ops_a IS NOT NULL AND ops_b IS NOT NULL AND turns>0 THEN 1 END),0),"
-                                         "coalesce(sum(CASE WHEN status='completed' THEN limits_a END),0),coalesce(sum(CASE WHEN status='completed' THEN limits_b END),0) "
+                                         "coalesce(sum(CASE WHEN status='completed' THEN limits_a END),0),coalesce(sum(CASE WHEN status='completed' THEN limits_b END),0),"
+                                         "group_concat(DISTINCT coalesce(seed,'')) "
                                          'FROM fights WHERE run=? AND stage=?'
                                          + seed_filter + ' GROUP BY mirror,a,b,candidate,candidate_side,status,winner',
                                          (run, stage, *seeds)).fetchall()

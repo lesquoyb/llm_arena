@@ -306,6 +306,12 @@ PNG export is disabled while every matching pair is hidden.
 Matrix cells and headers use a compact layout; long names wrap instead of being
 cut off. PNG export chooses its own column widths from the visible names and
 keeps full model labels at a readable size, including when exported from a phone.
+The matrix subtitle and PNG also show observed rounds, repetitions per model,
+distinct seeds and recorded fights for the visible pairs. Each fight counts once
+even when both directions appear in the matrix; failures are identified separately.
+These counts follow filters and model visibility, independently of the Score
+opponent. Missing seed information stays unavailable instead of using planned
+seed counts. The color legend replaces the repeated row-versus-column explanation.
 
 The default view leads with model ranking, progression by round and the head-to-head
 matrix. Selection totals follow these comparisons. Resource analyses, detailed

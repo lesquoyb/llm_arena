@@ -91,6 +91,8 @@ function prepareMatrixExport(chart) {
 }
 
 function prepareChartImage(chart, title, context, caption='') {
+  const coverage=chart.querySelector('[data-matrix-coverage]')?.textContent.trim();
+  if(coverage)context=[...new Set([...context,coverage])];
   const rowChart = chart.querySelector('.overview-ranking,.workspace-bars,.resource-bar-list');
   const clone = chart.cloneNode(true);
   clone.classList.remove('chart-expanded');

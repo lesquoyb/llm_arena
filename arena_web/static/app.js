@@ -2947,9 +2947,10 @@ function overviewAccept(item,scope) {
 // Fight groups from /api/fight-groups: one pseudo-fight per stored outcome, with a count.
 function expandFightGroups(value) {
   const rows=[],{kinds,stages,ids}=value;
-  for(const [kind,stage,mirror,a,b,candidate,side,winsA,winsB,draws,failures,cached,previous,opsA,opsB,turns,measured,limitsA,limitsB] of value.rows) {
+  for(const [index,row] of value.rows.entries()) {
+    const [kind,stage,mirror,a,b,candidate,side,winsA,winsB,draws,failures,cached,previous,opsA,opsB,turns,measured,limitsA,limitsB]=row;
     const base={kind:kinds[kind],stage:stages[stage],mirror:!!mirror,sides:[ids[a],ids[b]],
-      candidate:candidate>=0?ids[candidate]:null,candidate_side:side>=0?side:null,previous_round_comparison:!!previous};
+      candidate:candidate>=0?ids[candidate]:null,candidate_side:side>=0?side:null,previous_round_comparison:!!previous,seeds:value.group_seeds?.[index]};
     const outcomes=[[winsA,{status:'completed',winner_side:0}],[winsB,{status:'completed',winner_side:1}],
       [draws,{status:'completed',winner_side:-1}],[failures,{status:'failed'}]];
     // Group-level engine operations ride on the first outcome only, so sums never double count.
@@ -3066,6 +3067,7 @@ function overviewData(d, scope=overviewSettings()) {
   return {
     scope,
     selected,
+    matrixSelected,
     sessions,
     models: [...models.values()]
       .map(finish)
@@ -3172,7 +3174,7 @@ function labelFullscreenButton(button,label) {
   button.setAttribute('aria-label',label);button.title=label;
 }
 
-function competitionChartContext(detail, run) {
+function competitionChartContext(detail, run, {includeCoverage=true}={}) {
   const config=detail.metadata.config;
   const name=chartRunName(run)||config?.name||detail.metadata.manifest?.name;
   if(!config)return name?[name]:[];
@@ -3183,7 +3185,7 @@ function competitionChartContext(detail, run) {
     planned?`${planned} planned ${planned===1?'round':'rounds'}`:'';
   const teamSize=config.scenario?.team_size;
   const format=teamSize?(config.scenario.team_selection?`≤${teamSize} leeks/team`:`${teamSize}v${teamSize}`):'';
-  return [name,rounds,config.replicates?`${config.replicates} ${config.replicates===1?'rep':'reps'}/model`:'',format].filter(Boolean);
+  return [name,...(includeCoverage?[rounds,config.replicates?`${config.replicates} ${config.replicates===1?'rep':'reps'}/model`:'']:[]),format].filter(Boolean);
 }
 async function downloadChart(node) {
   const chart=node.closest('.resource-chart,.overview-card,.comparison-chart,.workspace-chart');
@@ -3200,7 +3202,7 @@ async function downloadChart(node) {
   }
   const context=[];
   if(S.view==='run'&&S.detail) {
-    context.push(...competitionChartContext(S.detail,S.run));
+    context.push(...competitionChartContext(S.detail,S.run,{includeCoverage:chart.id!=='results-confrontations'}));
     if(overviewSettings().scoreOpponent&&chart.id!=='results-confrontations')context.push(scoreBasisLabel());
     const scope=runScope();
     if(scope.model)context.push(participantName(scope.model));
@@ -3241,7 +3243,7 @@ function chartExportCaption(chart) {
   if(chart.id==='model-usage-cost')return 'Estimated preparation cost in USD.';
   if(chart.id==='model-usage-tokens')return 'Input + output tokens used during preparation.';
   if(chart.querySelector('.overview-matrix')) {
-    return 'Each cell shows the row competitor’s result against the column competitor. W = wins · D = draws · L = losses.';
+    return 'W = wins · D = draws · L = losses.';
   }
   if(chart.id==='results-progression') {
     const mode=overviewSettings().progressionMode||'match_score';
@@ -3629,6 +3631,42 @@ function matrixVisibleRows(data) {
   const hidden=new Set(overviewSettings().matrixHidden||[]);
   return data.matrix.filter(row=>!hidden.has(matrixModelId(row.who,data))&&!hidden.has(matrixModelId(row.other,data)));
 }
+function matrixCoverage(data) {
+  if(!data.matrixSelected)return null;
+  const pairs=new Set(matrixVisibleRows(data).map(row=>JSON.stringify([row.who,row.other])));
+  const rounds=new Set(),seeds=new Set(),repetitions=new Map(),fixed=overviewReferenceLevels(S.detail);
+  let fights=0,failed=0,unknownSeeds=false;
+  for(const {match,entries} of data.matrixSelected) {
+    const shown=entries.filter(item=>{
+      const who=data.scope.matrix==='versions'?item.id:item.model;
+      const other=data.scope.matrix==='versions'?match.sides[1-item.side]:overviewIdentity(match.sides[1-item.side]).model;
+      return pairs.has(JSON.stringify([who,other]));
+    });
+    if(!shown.length)continue;
+    // Both directions of a matrix pair refer to the same recorded fights.
+    const count=match.count??1;fights+=count;
+    if(match.result.status!=='completed')failed+=count;
+    rounds.add(stageRound(match.stage));
+    const observed=match.seeds??(match.seed==null?null:[match.seed]);
+    if(!observed?.length)unknownSeeds=true;
+    for(const seed of observed||[]) {if(seed==null)unknownSeeds=true;else seeds.add(String(seed));}
+    for(const item of shown) {
+      if(fixed.has(item.id)||fixed.has(item.model))continue;
+      if(!repetitions.has(item.model))repetitions.set(item.model,new Set());
+      repetitions.get(item.model).add(Number(item.replicate||0));
+    }
+  }
+  return {fights,failed,rounds:rounds.size,seeds:seeds.size,unknownSeeds,repetitions:[...repetitions.values()].map(values=>values.size)};
+}
+function matrixCoverageText(data) {
+  const coverage=matrixCoverage(data);
+  if(!coverage)return 'Recorded fight coverage unavailable';
+  if(!coverage.fights)return 'No visible fights';
+  const counts=coverage.repetitions,min=counts.length?Math.min(...counts):0,max=counts.length?Math.max(...counts):0;
+  const reps=counts.length?(min===max?countLabel(max,'rep'):`${min}–${max} reps`)+' / model':'Fixed strategies';
+  const seeds=coverage.unknownSeeds?(coverage.seeds?`${coverage.seeds} known seeds`:'Seed coverage unavailable'):countLabel(coverage.seeds,'distinct seed');
+  return `${countLabel(coverage.rounds,'round')} · ${reps} · ${seeds} · ${countLabel(coverage.fights,'recorded fight')}${coverage.failed?` (${coverage.failed} failed)`:''}`;
+}
 function refreshMatrix(data=overviewData(S.detail)) {
   clearChartHover();LiveDOM.replace($('#results-confrontations'),confrontationsPanel(data,S.statistics));
   const hidden=new Set(overviewSettings().matrixHidden||[]);
@@ -3685,7 +3723,7 @@ function overviewMatrix(data) {
     )
     .join(
       "",
-    )}</tbody></table></div><p class="chart-scroll-hint">Scroll horizontally to compare other opponents.</p><div class="matrix-legend" aria-label="Matrix color legend"><span><i class="matrix-key matrix-key-row" aria-hidden="true"></i>Green: row leads</span><span><i class="matrix-key matrix-key-column" aria-hidden="true"></i>Red: column leads</span><span><i class="matrix-key matrix-key-even" aria-hidden="true"></i>Grey: even (50%)</span></div><p class="chart-note">Read the row against the column. Click a score or a win / draw / loss count to inspect those fights.</p>${chartMethod(`<p>W = row wins, D = draws, L = row losses. Darker cell colors indicate a clearer lead. Names use each model’s chart color. ${data.scope.matrix === "versions" ? "Each entry is a frozen strategy, identified by round, track and repetition." : "Switch to strategy versions to inspect fights between rounds or feedback tracks of the same model."}</p>`,"Reading the match matrix")}`;
+    )}</tbody></table></div><p class="chart-scroll-hint">Scroll horizontally to compare other opponents.</p><div class="matrix-legend" aria-label="Matrix color legend"><span><i class="matrix-key matrix-key-row" aria-hidden="true"></i>Green: row leads</span><span><i class="matrix-key matrix-key-column" aria-hidden="true"></i>Red: column leads</span><span><i class="matrix-key matrix-key-even" aria-hidden="true"></i>Grey: even (50%)</span></div>${chartMethod(`<p>W = row wins, D = draws, L = row losses. Click a score or a result count to inspect its fights. Darker cell colors indicate a clearer lead. Names use each model’s chart color. ${data.scope.matrix === "versions" ? "Each entry is a frozen strategy, identified by round, track and repetition." : "Switch to strategy versions to inspect fights between rounds or feedback tracks of the same model."}</p>`,"Reading the match matrix")}`;
 }
 function overviewConversations(data) {
   const attention = overviewSettings().conversations === "attention";
@@ -3773,7 +3811,7 @@ function overviewDetails(d, data, statistics) {
 function analysisSection(id,title,description,content) {
   return `<details class="analysis-disclosure" id="analysis-${id}"><summary><span><strong>${e(title)}</strong><small>${e(description)}</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></summary><div class="analysis-body">${content}</div></details>`;
 }
-function confrontationsPanel(data,statistics=null) {return `<section class="overview-card overview-head-to-head" id="results-confrontations"><div class="overview-section-head"><div><h2>${data.matrix.length?'Match matrix':'Head-to-head results'}</h2><p class="chart-subtitle">Pairwise results · independent of the Score filter</p></div><div class="chart-controls"><label class="matrix-grouping">Grouping<select data-overview-filter="matrix" aria-label="Matrix grouping"><option value="models" ${data.scope.matrix!=='versions'?'selected':''}>By model</option><option value="versions" ${data.scope.matrix==='versions'?'selected':''}>By strategy version</option></select></label>${data.matrix.length?chartActions(!matrixVisibleRows(data).length):''}</div></div>${data.matrix.length?matrixVisibility(data):''}${data.matrix.length?overviewMatrix(data):`<div class="overview-empty">${data.selected.length?"No head-to-head pairs in this selection.":`No ${data.scope.source==="competition"?"tournament":data.scope.source==='progression'?"previous-round comparison":"reference"} matches yet.`}${statistics?.training_matches?` ${statistics.training_matches} preparation tests recorded; excluded from standings. ${btn("View preparation tests","show-training")}`:''}</div>`}</section>`;}
+function confrontationsPanel(data,statistics=null) {return `<section class="overview-card overview-head-to-head" id="results-confrontations"><div class="overview-section-head"><div><h2>${data.matrix.length?'Match matrix':'Head-to-head results'}</h2><p class="chart-subtitle" data-matrix-coverage title="Visible matrix pairs; each recorded fight counts once. Independent of the Score filter.">${e(matrixCoverageText(data))}</p></div><div class="chart-controls"><label class="matrix-grouping">Grouping<select data-overview-filter="matrix" aria-label="Matrix grouping"><option value="models" ${data.scope.matrix!=='versions'?'selected':''}>By model</option><option value="versions" ${data.scope.matrix==='versions'?'selected':''}>By strategy version</option></select></label>${data.matrix.length?chartActions(!matrixVisibleRows(data).length):''}</div></div>${data.matrix.length?matrixVisibility(data):''}${data.matrix.length?overviewMatrix(data):`<div class="overview-empty">${data.selected.length?"No head-to-head pairs in this selection.":`No ${data.scope.source==="competition"?"tournament":data.scope.source==='progression'?"previous-round comparison":"reference"} matches yet.`}${statistics?.training_matches?` ${statistics.training_matches} preparation tests recorded; excluded from standings. ${btn("View preparation tests","show-training")}`:''}</div>`}</section>`;}
 function summary(d, statistics = null) {
   const data = overviewData(d),
     sessions = data.sessions;
