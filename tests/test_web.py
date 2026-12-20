@@ -67,6 +67,19 @@ class WebContractTests(unittest.TestCase):
         self.addCleanup(self.tmp.__exit__, None, None, None)
         self.store = Store(self.root / "runs", self.root / "ui")
 
+    def test_session_detail_keeps_discarded_attempt_spend_for_cumulative_budgets(self):
+        root = fixture(self.store)
+        journal = Journal(root)
+        try:
+            state = journal.state('mock-repair-r0')
+            state.update(cost_spent='0.15', discarded_attempt_cost_usd='0.25')
+            journal.save('mock-repair-r0', state, 'synthetic_budget', {})
+        finally:
+            journal.db.close()
+        sessions = self.store.detail('example')['sessions']
+        self.assertEqual(sessions[0]['discarded_attempt_cost_usd'], '0.25')
+        self.assertEqual(sessions[0]['cost_spent'], '0.15')
+
     def test_rename_reference_keeps_its_frozen_submission(self):
         app = Application(self.store)
         app.post('/api/participant/reference', {'id':'rush-test', 'reference':'rush'})

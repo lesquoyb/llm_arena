@@ -57,6 +57,7 @@ class OperationGroupTests(unittest.TestCase):
             record('two', ['b', 'a'], 1, (30, 3000), 6)
             groups = store.fight_groups('run')
             self.assertEqual(groups['group_seeds'],[[1,2]])
+            self.assertEqual(groups['group_starting_sides'], [[{'completed': 1, 'seeds': [1]}, {'completed': 1, 'seeds': [2]}]])
             self.assertEqual(groups['columns'][-6:], ['operations_a', 'operations_b', 'measured_turns', 'measured_fights',
                                                       'operation_limit_hits_a', 'operation_limit_hits_b'])
             [row] = groups['rows']

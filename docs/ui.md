@@ -298,6 +298,17 @@ No new fights or model calls are launched. Models without measured results stay
 unknown. Preparation resources in score/resource plots use the strategies in that
 score selection, and the opponent is named in chart context and PNG exports.
 
+The ranking's **Models · … shown** control hides selected rows in the display and
+PNG export. Scores and original rank numbers remain unchanged. **Show all** and
+**Hide all** restore or clear the display; export is disabled when no rows remain.
+This preference survives filtering and navigation within the run, independently
+of matrix visibility and other charts.
+**Compact** hides fight and strategy-version counts, including in PNG exports.
+The ranking subtitle names only the opponents being measured.
+The ranking title includes the competition name with a simple hyphen, including
+in the PNG. Matrix PNGs keep repetitions and seeds on the fight-total line;
+their labels and values stay together, above the color legend.
+
 The pairwise matrix keeps its own scores. Open **Models · … shown** to hide models
 from both rows and columns, including all their strategy versions. **Show all** and
 **Hide all** restore or clear the display. This preference survives filtering and
@@ -306,8 +317,10 @@ PNG export is disabled while every matching pair is hidden.
 Matrix cells and headers use a compact layout; long names wrap instead of being
 cut off. PNG export chooses its own column widths from the visible names and
 keeps full model labels at a readable size, including when exported from a phone.
-The matrix subtitle and PNG also show observed rounds, repetitions per model,
-distinct seeds and recorded fights for the visible pairs. Each fight counts once
+Column headers align at the top, both on screen and in the PNG. The competition
+name follows **Match matrix** with a simple hyphen. The subtitle shows observed
+rounds; the fight total sits below the matrix in copper. **Matrix details** holds
+repetitions per model and distinct seeds, also included in PNGs. Each fight counts once
 even when both directions appear in the matrix; failures are identified separately.
 These counts follow filters and model visibility, independently of the Score
 opponent. Missing seed information stays unavailable instead of using planned
@@ -350,6 +363,38 @@ Round 1 is the initial submission. Round 2 has two alternative branches, with an
 Matrix cells show score and wins / draws / losses from the row model's perspective; each model name carries its chart color on both axes, and the cell tint deepens with the size of the lead. Click a result to open the relevant fights. Tournament diagonals are omitted because versions of the same model are grouped. The accounting section reconciles tournament, reference and diagnostic mirror counts for the whole competition; preparation tests are listed separately.
 
 Cost and tokens describe preparation of the selected versions regardless of match category. Reported tokens are counted even at zero prices and without limits; missing usage remains unknown or is marked partial. Mock participants have no LLM tokens. Replay legends identify the models by side and color.
+
+**Progression** and score/resource charts include the competition name in their
+titles, using a simple hyphen, including in PNG exports. Progression's subtitle
+contains only the chosen comparison and any targeted opponent. The resource
+chart's subtitle identifies the score opponents. Total cost and token charts
+keep their preparation scope rather than implying an opponent-specific charge.
+
+**Cost & resources → Cost to beat** measures the cumulative budget needed to
+reach a chosen goal. Select one or several **Opponents**, or use **All references**,
+then choose **Score above** (50%, 60%, 75% or 90%). A single observed strategy must
+exceed that threshold against every selected opponent separately; an easy opponent
+cannot compensate for a loss against another. Scores include half points for draws.
+Both starting sides and scheduled seeds must have completed results. Tournament
+fights take priority for each strategy/opponent pair; evaluation fights are used
+when no tournament comparison exists. Preparation and previous-round diagnostics
+never satisfy the goal. Selected opponent models are excluded as candidates.
+
+Each row reports the first observed successful round, its strategy and its lowest
+opponent score. The budget sums that model's recorded preparation costs through
+the **end of that round**, across every repetition and track, including failed,
+withdrawn and discarded attempts. It excludes later rounds, opponent costs and
+engine compute. Reused preparations retain their recorded resource costs. This
+is a round-level total, not a reconstruction of the exact instant of the first win.
+Model, track and repetition filters choose eligible winning strategies; Round sets
+an inspection limit. Earlier-round spend and other repetitions/tracks remain in
+the budget so filtering cannot erase the cost of unsuccessful work.
+
+**Not reached** shows spend so far without claiming success. **Incomplete
+evaluations** means a required opponent, side or seed lacks results. Unknown or
+unsettled costs remain **Partial budget** or **Unknown**. **Scores against each
+opponent** exposes the supporting results. Opponents and threshold are remembered
+within the run; full screen and PNG preserve the selected goal and result states.
 
 **Compare** starts with a searchable run list. Search by name or ID, filter by
 run type, then select runs individually or use **Select shown**. Filtering keeps

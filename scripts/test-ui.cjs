@@ -1258,7 +1258,7 @@ async function main() {
     );
     assert.deepEqual(await paths(), abWins.map(card).sort());
     await page.goBack();
-    await page.getByRole("heading", { name: "Match matrix" }).waitFor();
+    await page.getByRole("heading", { name: /^Match matrix - / }).waitFor();
     await openMatrix("A vs B: A draws against B: 1 draw", ["draw"]);
     await openMatrix("A vs B: A loses against B: 1 loss", ["loss"]);
     await openMatrix("A vs B: 1 failure", ["failure"]);
@@ -1300,7 +1300,7 @@ async function main() {
       .click();
     await page.getByText("No recorded conversation", { exact: true }).waitFor();
     await page.goto(url + "/#view=run&run=overview");
-    await page.getByRole("heading", { name: "Model ranking" }).waitFor();
+    await page.getByRole("heading", { name: /^Model ranking - / }).waitFor();
     assert.equal(await page.locator(".overview-ranking li").count(), 3);
     assert.equal(await page.locator(".overview-matrix tbody tr").count(), 3);
     // Identical outcomes are grouped with a count; compare numbers of fights.
@@ -1409,9 +1409,9 @@ async function main() {
     await page.reload();
     await page.locator(".match-card").first().waitFor();
     await page.goBack();
-    await page.getByRole("heading", { name: "Model ranking" }).waitFor();
+    await page.getByRole("heading", { name: /^Model ranking - / }).waitFor();
     await page.goto(url + "/#view=run&run=one");
-    await page.getByRole("heading", { name: "Model ranking" }).waitFor();
+    await page.getByRole("heading", { name: /^Model ranking - / }).waitFor();
     // Match category and opponent-score selection stay above the charts.
     assert.equal(await page.getByLabel('Overview matches',{exact:true}).count(),1);
     assert.equal(await page.getByLabel('Score against',{exact:true}).count(),1);
@@ -1434,7 +1434,7 @@ async function main() {
     });
     assert.deepEqual(directions, ["descending", "ascending"]);
     await page.getByText("Detailed metrics", { exact: true }).click();
-    await page.getByRole("heading", { name: "Match matrix" }).waitFor();
+    await page.getByRole("heading", { name: /^Match matrix - / }).waitFor();
     await page.waitForFunction(() =>
       /1 W\s*0 D\s*0 L/.test(document.querySelector(".overview-matrix")?.innerText || ""),
     );
@@ -1699,7 +1699,7 @@ async function main() {
       .waitFor();
     assert.equal(
       await page
-        .getByRole("heading", { name: "Match matrix", exact: true })
+        .getByRole("heading", { name: /^Match matrix - / })
         .count(),
       0,
     );

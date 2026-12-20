@@ -33,6 +33,10 @@ jobs:
           node scripts/test-progression.cjs
       - name: Check opponent scores and matrix model visibility
         run: node scripts/test-score-filters.cjs
+      - name: Check cumulative budgets to beat selected opponents
+        run: |
+          node scripts/test-cost-to-beat.cjs
+          node scripts/test-cost-goal-browser.cjs
       - name: Check benchmark creation and launch confirmation
         run: node scripts/test-benchmark-flow.cjs
       - name: Check run selection and score differences
@@ -52,4 +56,5 @@ jobs:
             runs/comparison-browser/
             runs/progression-browser/
             runs/score-browser/
+            runs/cost-goal-browser/
           if-no-files-found: warn

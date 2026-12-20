@@ -43,16 +43,40 @@ palette. Match-matrix green/red retains its row-versus-column meaning.
   match scores, own initial/previous versions, the previous pool and reference-only
   scores/gains. Gain requires a complete, comparable fixed-reference cohort.
   Expanded charts and their explanations use the available width.
+  Progression and preparation-cost charts include the competition name after a
+  simple hyphen, on screen and in PNG titles. Their subtitles contain only the
+  selected comparison/opponents. Keep total-spend charts labelled as preparation
+  totals, independent of score opponents.
+- Cost & resources starts with Cost to beat: select one or several opponents and
+  require a score above the threshold against each separately. Show cumulative
+  per-model API spend through the first observed successful round, including all
+  repetitions, tracks and failed/discarded attempts. Earlier-round costs remain
+  included under filters. Distinguish not reached, incomplete evaluations and
+  partial budgets; preserve these states in PNGs. Complete both starting sides
+  and recorded seed schedules. Prefer tournament opponents over historical
+  evaluations when both exist; never combine different candidates to pass a set.
 - In benchmark monitoring, Score can target an opponent across score charts.
   Show the opponent in chart context and exports; absent fights stay unknown.
   Matrix model visibility removes both axes and its PNG only, without changing
   other scores. Keep these two controls independent.
+- Ranking has its own model visibility control, shared by the display and PNG.
+  Preserve original scores and rank numbers when hiding rows; keep matrix visibility
+  independent. Disable export when no ranked rows remain.
+  Compact ranking hides fight and strategy-version counts on screen and in PNGs.
+  Ranking subtitles identify only the opponents, including in exports.
+  Put the competition name beside Model ranking with a simple hyphen, on screen
+  and in the PNG title.
 - Keep matrix cells and headers dense, with complete names wrapping naturally.
   PNG exports size columns from the visible names, with readable type independent
-  of the current desktop/mobile viewport.
+  of the current desktop/mobile viewport. Align column headers at the top.
 - Matrix context reports observed rounds, repetitions, distinct seeds and unique
   recorded fights for visible pairs, including in PNGs. Keep failures separate
   and avoid substituting planned settings for observed coverage.
+  Put the competition name beside Match matrix with a simple hyphen. Keep only
+  rounds in the subtitle, the fight total below in copper, and repetitions/seeds
+  in Matrix details. Include those details in PNGs.
+  In matrix PNGs, place repetitions and seeds inline beside the fight total,
+  with each label and its value together. Keep the color legend on the next line.
 - Comparison starts with a searchable, ruled run list, folded after submission.
   Show per-run scores and signed percentage-point differences against an explicit
   reference first. Keep incompatible protocols separate, missing scores blank,

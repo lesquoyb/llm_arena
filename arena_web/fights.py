@@ -68,7 +68,7 @@ def groups(store, root, states, models):
     policy = settings(root)
     rows = store.fight_index.stage_groups(root, stage_seeds=evaluation_seeds(policy))
     training = store.fight_index.query(root, 'SELECT a,b,status,winner,modified FROM fights WHERE run=? AND kind=?', ('training',))
-    ids = {};stage_ids = {};merged = {};seeds_by_group = {}
+    ids = {};stage_ids = {};merged = {};seeds_by_group = {};starting_sides = {}
     def ref(table, value):
         if value not in table:
             table[value] = len(table)
@@ -77,9 +77,10 @@ def groups(store, root, states, models):
         if hidden_from_results(stage, kind, (a, b), states, policy):
             continue
         completed = status == 'completed'
-        # Without a designated candidate, orientation carries no meaning: fold
-        # A-vs-B and B-vs-A together so a pair costs one row per outcome.
-        if candidate is None and not mirror and str(b) < str(a):
+        # Fold reversed fixtures into one scoring row per outcome, retaining
+        # their actual starting-side coverage separately for goal metrics.
+        swapped = candidate is None and not mirror and str(b) < str(a)
+        if swapped:
             a, b = b, a
             ops_a, ops_b, limits_a, limits_b = ops_b, ops_a, limits_b, limits_a
             if completed and winner in (0, 1):
@@ -88,6 +89,12 @@ def groups(store, root, states, models):
                ref(ids, candidate) if candidate is not None else -1, -1 if candidate_side is None else candidate_side)
         counts = merged.setdefault(key, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         seeds_by_group.setdefault(key,set()).update(seed_value(value) if value else None for value in (seed_list or '').split(','))
+        if kind == 'competition':
+            coverage = starting_sides.setdefault(key, [{'completed':0, 'seeds':set()}, {'completed':0, 'seeds':set()}])
+            if completed:
+                orientation = coverage[int(swapped)]
+                orientation['completed'] += count
+                orientation['seeds'].update(seed_value(value) if value else None for value in (seed_list or '').split(','))
         index = 3 if not completed else 2 if winner == -1 else winner
         counts[index] += count
         counts[4] += cached
@@ -112,6 +119,8 @@ def groups(store, root, states, models):
             'kinds': list(KINDS), 'stages': list(stage_ids), 'ids': names,
             'rows': [[*key, *counts[:5], flag, *counts[5:]] for (key, counts), flag in zip(merged.items(), previous)],
             'group_seeds': [sorted(seeds_by_group[key],key=str) for key in merged],
+            'group_starting_sides': [[{'completed':side['completed'], 'seeds':sorted(side['seeds'],key=str)}
+                                      for side in starting_sides[key]] if key in starting_sides else None for key in merged],
             'training_matches': sessions_training}
 
 

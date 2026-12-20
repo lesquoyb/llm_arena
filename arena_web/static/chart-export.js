@@ -91,8 +91,11 @@ function prepareMatrixExport(chart) {
 }
 
 function prepareChartImage(chart, title, context, caption='') {
-  const coverage=chart.querySelector('[data-matrix-coverage]')?.textContent.trim();
-  if(coverage)context=[...new Set([...context,coverage])];
+  const comparison=chart.dataset.comparisonExportContext||chart.dataset.rankingExportContext;
+  if(comparison)context=[comparison];
+  const summary=chart.dataset.matrixExportContext;
+  if(summary)context=[...new Set([...context,summary])];
+  const coverage=chart.querySelector('[data-matrix-coverage]')?.cloneNode(true);
   const rowChart = chart.querySelector('.overview-ranking,.workspace-bars,.resource-bar-list');
   const clone = chart.cloneNode(true);
   clone.classList.remove('chart-expanded');
@@ -101,13 +104,31 @@ function prepareChartImage(chart, title, context, caption='') {
     if (series) clone.replaceChildren(series);
   }
   clone.querySelectorAll([
-    '.overview-section-head', '.panel-title', '.chart-controls', '.chart-view-choice',
+    '.overview-section-head', '.panel-title', '.chart-controls', '.chart-view-choice', '.progression-choice', '.cost-goal-controls',
     '.chart-hidden', '.chart-legend-hidden', '.progression-availability', 'details',
-    'p', '.overview-caption', ':scope > small', '.overview-rank-body > small', '.chart-subtitle',
+    'p', '.overview-caption', ':scope > small', '#learning-progress > small', '.overview-rank-body > small', '.chart-subtitle',
     'button', 'select', 'input', 'textarea', 'svg title',
   ].join(',')).forEach(node=>node.remove());
+  if(coverage) {
+    Object.assign(coverage.style,{margin:'0',gap:'8px 18px'});
+    for(const field of coverage.children) {
+      Object.assign(field.style,{display:'flex',alignItems:'baseline',gap:'4px'});
+      field.querySelector('dt').append(':');
+      field.querySelector('dd').style.margin='0';
+    }
+    const footer=clone.querySelector('.matrix-footer');
+    if(footer) {
+      footer.querySelector('.matrix-total').after(coverage);
+      Object.assign(footer.style,{justifyContent:'flex-start',gap:'8px 24px'});
+      footer.querySelector('.matrix-legend').style.flexBasis='100%';
+    } else clone.append(coverage);
+  }
   if (clone.classList.contains('resource-chart')) {
     clone.querySelectorAll(':scope > div > small').forEach(node=>node.remove());
+  }
+  for(const row of clone.querySelectorAll('.cost-goal-row')) {
+    Object.assign(row.style,{gridTemplateColumns:'minmax(120px,1fr) minmax(100px,2fr) minmax(160px,1fr)',gap:'6px 16px',padding:'12px 0'});
+    Object.assign(row.querySelector('.workspace-bar-track').style,{gridColumn:'auto',gridRow:'auto'});
   }
   clone.querySelectorAll('.chart-dimmed,.chart-selected').forEach(node=>node.classList.remove('chart-dimmed','chart-selected'));
   clone.querySelectorAll('[id],[data-chart-key],[tabindex],[href]').forEach(node=>{
@@ -128,9 +149,11 @@ function prepareChartImage(chart, title, context, caption='') {
     if (!legend.textContent.trim()) legend.remove();
   }
   if (clone.querySelector('.overview-ranking')) {
+    const compact=!!chart.querySelector('.overview-ranking.compact');
     clone.querySelector('.overview-ranking').classList.add('compact');
     for (const evidence of clone.querySelectorAll('.rank-evidence')) {
-      Object.assign(evidence.style,{display:'flex',gridColumn:'1 / -1',fontSize:'11px',marginTop:'3px'});
+      if(compact)evidence.remove();
+      else Object.assign(evidence.style,{display:'flex',gridColumn:'1 / -1',fontSize:'11px',marginTop:'3px'});
     }
   }
   if (clone.querySelector('.resource-bar-list')) {
@@ -145,11 +168,11 @@ function prepareChartImage(chart, title, context, caption='') {
   }
   const workspaceBars = clone.querySelector('.workspace-bars');
   if (workspaceBars) Object.assign(workspaceBars.style,{gap:'8px',margin:'0'});
-  if (!clone.querySelector('svg,table,.overview-ranking,.resource-bar-list,.workspace-bars,.length-rows,.error-rate-row')) {
+  if (!clone.querySelector('svg,table,.overview-ranking,.resource-bar-list,.workspace-bars,.length-rows,.error-rate-row,.cost-goal-rows')) {
     throw new Error('No chart data to export.');
   }
   const groupedWidth = compactGroupedBars(clone,{forExport:true});
-  const width = (groupedWidth || rowChart) ? Math.max(320,groupedWidth) : matrixWidth ||
+  const width = (groupedWidth || rowChart) ? Math.max(320,groupedWidth) : matrixWidth || (clone.querySelector('.cost-goal-rows')?800:0) ||
     Math.max(640,Math.min(900,chart.clientWidth),...[...chart.querySelectorAll(CHART_EXPORT_WRAPPERS)]
       .map(wrapper=>wrapper.scrollWidth));
 
