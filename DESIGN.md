@@ -39,6 +39,10 @@ palette. Match-matrix green/red retains its row-versus-column meaning.
   then optional settings. Keep the save and review/launch actions reachable.
 - Monitoring leads with ranking and progression, followed by head-to-head
   results. Resource totals and supporting analyses follow those comparisons.
+- Keep progression comparisons in the primary Progression selector: selected
+  match scores, own initial/previous versions, the previous pool and reference-only
+  scores/gains. Gain requires a complete, comparable fixed-reference cohort.
+  Expanded charts and their explanations use the available width.
 - Comparison starts with a searchable, ruled run list, folded after submission.
   Show per-run scores and signed percentage-point differences against an explicit
   reference first. Keep incompatible protocols separate, missing scores blank,

@@ -768,6 +768,7 @@ class Store(Workspaces):
                                                         "reference": m['strategy']['origin']['reference']}
                                                        for m in policy.get('models', [])],
                                          "excluded": policy.get('excluded', []), "rounds": policy.get('rounds'),
+                                         "round_seeds": policy.get('round_seeds', {}),
                                          "official": [m['id'] for m in metadata.get('config', {}).get('models', []) if reference_model(m)]},
                 'model_metadata':{m['id']:{'model_size_billion':self.model_size(m)} for m in metadata.get('config',{}).get('models',[])},
                 "analysis": self.json(root / "analysis.json"), "sessions": sessions,

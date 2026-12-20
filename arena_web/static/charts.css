@@ -11,7 +11,7 @@
 .results-primary .chart-controls { display: flex; width: auto; gap: 8px; align-items: center; }
 .chart-subtitle { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .chart-scroll-hint { display: none; }
-.chart-note { margin: 16px 0 0; max-width: 75ch; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.chart-note { margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .chart-action { min-width: 36px; min-height: 36px; padding: 8px; border: 0; background: transparent; color: var(--muted); }
 .chart-action svg { display: block; width: 18px; height: 18px; }
 .chart-action:hover { background: var(--blue-soft); color: var(--blue); }
@@ -19,7 +19,10 @@
 .chart-method { margin-top: 14px; font-size: 12px; color: var(--muted); }
 .chart-method > summary { cursor: pointer; min-height: 32px; padding: 6px 0; width: fit-content; text-underline-offset: 3px; }
 .chart-method > summary:hover { color: var(--blue); text-decoration: underline; }
-.chart-method > div { max-width: 75ch; padding-top: 8px; line-height: 1.65; }
+.chart-method > div { width: 100%; padding-top: 8px; line-height: 1.65; }
+.progression-choice { display: grid; gap: 6px; margin-bottom: 14px; color: var(--muted); font-size: 12px; }
+.progression-choice select { width: 100%; min-width: 0; }
+:is(:fullscreen,.chart-expanded) :is(.chart-note,.chart-method,.chart-method > div,.chart-subtitle,.overview-caption,.progression-availability) { max-width: none; }
 .chart-method p { margin-bottom: 10px; }
 .text-action { border: 0; border-radius: 3px; background: none; padding: 0; color: var(--blue); font: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .text-action:hover { color: var(--ink); }

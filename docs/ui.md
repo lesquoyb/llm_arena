@@ -1107,9 +1107,22 @@ items use a single custom tooltip; native browser titles are suppressed there.
 
 ### Learning progress
 
-**Learning progress** separates stronger code from a changing tournament rank.
-It uses the overview model/round filters and offers grouped bars, lines or latest
-values for four comparisons:
+The main **Progression** chart beside the ranking now contains the **Comparison**
+selector. Historical variants are directly available here instead of under
+Diagnostics. **Score by round · selected matches** keeps the standard view;
+the other comparisons offer grouped bars, lines or latest values:
+
+- **Score vs fixed references only**: candidate-side evaluation results against
+  fixed built-in scripts and the selected versioned reference scripts. Frozen
+  LLM Round 1 strategies, tournament opponents, self-play and preparation tests
+  are excluded. This comparison is independent of the global Matches category.
+- **Gain vs fixed references · comparable baseline**: reference-only score
+  minus the first complete comparable round, in percentage points. Reference
+  versions, seeds, scenario rules and selected repetitions must match. Tracks
+  keep their own baseline unless the shared initial round is comparable. Both
+  starting sides of the full reference panel must be complete; partial scores
+  remain visible in the score view but do not produce a gain. A changed panel
+  or protocol starts a new baseline. A zero baseline is valid.
 
 - **Against own Round 1**: newer versions face their frozen initial submission,
   paired by repetition. This directly compares the end with the beginning.
@@ -1134,6 +1147,14 @@ Historical reference results supply the initial-version comparisons and Round 2'
 previous pool. From Round 3, the previous-round option supplies additional fights.
 Missing data shows an availability message and **More > Execution & metrics**;
 opening a chart never launches model calls or changes standings/feedback.
+
+Chart notes and method disclosures use the available width. Fullscreen plots
+also expand beyond the normal 1,400 px reading limit, including resource and
+progression plots. This applies to native fullscreen and the expanded fallback.
+`node scripts/test-reference-progress.cjs` checks reference-score arithmetic and
+baseline compatibility; `node scripts/test-progression.cjs` checks the visible
+comparison modes, filters, exports, mobile and fullscreen layouts against a
+synthetic multi-round archive.
 
 The competition editor groups this option under **Learning-progress metrics**. It
 adds engine work for two specific charts from Round 3 onward: comparisons against

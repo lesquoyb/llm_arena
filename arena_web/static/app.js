@@ -72,7 +72,8 @@ function chartMethod(content, label='How to read this chart') {
 function chartPlotWidth(node, minimum=320) {
   const style=node?.clientWidth?getComputedStyle(node):null;
   const available=node?.clientWidth-(parseFloat(style?.paddingLeft)||0)-(parseFloat(style?.paddingRight)||0);
-  return Math.max(minimum,Math.min(1400,Math.round(available||Math.min(960,innerWidth-(innerWidth>780?300:64)))));
+  const maximum=node?.closest(':fullscreen,.chart-expanded')?Math.max(innerWidth,available||0):1400;
+  return Math.max(minimum,Math.min(maximum,Math.round(available||Math.min(960,innerWidth-(innerWidth>780?300:64)))));
 }
 function fitVisibleChartPlots() {
   for(const matrix of $$('.overview-matrix-wrap')) {
@@ -83,7 +84,7 @@ function fitVisibleChartPlots() {
   if(evolution?.checkVisibility() && S.detail) {
     const svg=$('svg[data-plot-width]',evolution);
     if(svg && Number(svg.dataset.plotWidth)!==chartPlotWidth(evolution))
-      LiveDOM.update(evolution,overviewEvolutionLines(overviewData(S.detail)));
+      LiveDOM.update(evolution,overviewEvolutionLines(progressionChartData(S.detail)));
   }
   for(const node of $$('[id$="-resource-chart"]')) {
     const svg=$('svg[data-plot-width]',node);
@@ -3147,6 +3148,7 @@ async function downloadChart(node) {
   const heading=chart.querySelector('.overview-section-head h2,.overview-section-head h3,.panel-title h2,.panel-title h3')?.textContent.trim();
   let title=chart.classList.contains('comparison-chart')?`Scores across competitions · ${heading}`:
     chart.querySelector('#overview-evolution-chart')?'Scores by round':heading||'Arena chart';
+  if(chart.id==='results-progression')title=PROGRESSION_MODES.find(([id])=>id===(overviewSettings().progressionMode||'match_score'))?.[1]||title;
   if(chart.querySelector('.overview-ranking')||chart.classList.contains('workspace-chart'))title='Overall match score';
   if(chart.classList.contains('resource-chart')) {
     const metric=S.resourceMetric||'cost';
@@ -3165,8 +3167,8 @@ async function downloadChart(node) {
       || chart.id==='fight-lengths' || (chart.id==='repetition-variance'&&(S.repetitionMetric||'score')==='score')
       || (chart.id==='learning-progress'&&overviewSettings().progressionMode==='score_change')) {
       const view=overviewSettings();
-      context.push({competition:'Tournament',references:'Tournament + evaluation references',
-                   evaluation:'Fixed baseline',progression:'Previous-round comparison'}[view.source]);
+      context.push(chart.id==='results-progression'&&['reference_score','reference_gain'].includes(view.progressionMode)?'Fixed reference evaluations only':
+        {competition:'Tournament',references:'Tournament + evaluation references',evaluation:'Fixed baseline',progression:'Previous-round comparison'}[view.source]);
       if(chart.querySelector('.overview-matrix'))context.push(view.matrix==='versions'?'By strategy version':'By model');
     }
   } else if(S.view==='workspaces') {
@@ -3196,6 +3198,13 @@ function chartExportCaption(chart) {
   if(chart.id==='model-usage-tokens')return 'Input + output tokens used during preparation.';
   if(chart.querySelector('.overview-matrix')) {
     return 'Each cell shows the row competitor’s result against the column competitor. W = wins · D = draws · L = losses.';
+  }
+  if(chart.id==='results-progression') {
+    const mode=overviewSettings().progressionMode||'match_score';
+    if(mode==='reference_score')return 'Candidate score against fixed reference scripts only: (wins + ½ draws) ÷ completed fights. Frozen LLM versions and tournament opponents are excluded.';
+    if(mode==='reference_gain')return 'Change in reference-only score, in percentage points, from the first complete comparable round (same reference versions, seeds, rules and repetitions). Incomplete rounds have no gain.';
+    if(mode==='score_change')return 'Change in the selected match-category score from the previous round, in percentage points. Opponents may change.';
+    if(mode!=='match_score')return `${PROGRESSION_MODES.find(([id])=>id===mode)?.[1]}. Net wins = (wins − losses) ÷ completed fights. Zero is parity.`;
   }
   if(chart.querySelector('.overview-ranking,.workspace-bars,#overview-evolution-chart'))return score;
   if(chart.querySelector('.resource-bar-list'))return resourceEfficiencyCaption(chart.querySelector('[data-resource-axis]')?.value);
@@ -3402,7 +3411,7 @@ function overviewEvolutionLines(data) {
   const generations = [...new Set(data.history.map((r) => r.generation))].sort(
     (a, b) => a - b,
   );
-  const plotWidth=chartPlotWidth(data.chartKey?.startsWith('learning:')?$('#learning-progress'):$('#overview-evolution-chart'));
+  const plotWidth=chartPlotWidth($('#overview-evolution-chart'));
   const width=Math.max(plotWidth,generations.length*48+76),height=260;
   const x = (g) =>
     (data.signed?75:45) +
@@ -3449,13 +3458,30 @@ function overviewEvolutionLines(data) {
       "",
     )}</svg></div><div class="overview-legend">${models.map((model) => `<span tabindex="0" data-chart-model="${e(model)}"><i style="background:${overviewColor(model)}"></i>${e(participantName(model))}</span>`).join("")}</div>${evolutionTrackNote(conditions,true)}</div>`;
 }
-const PROGRESSION_MODES=[['own_initial','Against own Round 1'],['own_previous','Against own previous round'],['previous_pool','Against previous-round LLM pool'],['score_change','Score change in selected category']];
+const PROGRESSION_MODES=[['match_score','Score by round · selected matches'],['reference_score','Score vs fixed references only'],['reference_gain','Gain vs fixed references · comparable baseline'],['own_initial','Against own Round 1'],['own_previous','Against own previous round'],['previous_pool','Against previous-round LLM pool'],['score_change','Score change in selected category']];
 const progressionNet=value=>value==null?'N/A':`${value>0?'+':''}${fmt(value*100,1)}%`;
 const progressionPoints=value=>value==null?'N/A':`${value>0?'+':''}${fmt(value*100,1)} pp`;
+function progressionChartData(d) {
+  const mode=overviewSettings().progressionMode||'match_score';
+  return mode==='match_score'?overviewData(d):learningChartData(learningProgressionData(d,mode),mode);
+}
+function progressionPanel(d,data) {
+  const saved=overviewSettings().progressionMode;
+  const mode=PROGRESSION_MODES.some(([id])=>id===saved)?saved:'match_score';
+  return `<section class="overview-card" id="results-progression"><div class="overview-section-head"><div><h2>Progression</h2><p class="chart-subtitle">Scores, historical opponents and fixed-reference gains</p></div>${chartActions()}</div><label class="progression-choice">Comparison<select data-learning-mode aria-label="Progression comparison">${PROGRESSION_MODES.map(([id,label])=>`<option value="${id}" ${mode===id?'selected':''}>${e(label)}</option>`).join('')}</select></label>${mode==='match_score'?overviewEvolution(data):learningProgression(d)}</section>`;
+}
+function learningChartData(data,mode) {
+  if(['score_change','reference_score','reference_gain'].includes(mode))return data;
+  return {...data,signed:true,signedUnit:'net_wins',parity:false,history:data.history.map(row=>({...row,score:row.score==null?null:2*row.score-1,tooltip:`${participantName(row.model)} · ${overviewRound(row.condition,row.generation)} · Net wins: ${progressionNet(row.score==null?null:2*row.score-1)} · ${row.wins} wins / ${row.draws} draws / ${row.losses} losses · ${row.completed} fights`}))};
+}
 function learningProgressionData(d,mode) {
   const scope=overviewSettings(),profiles=new Map((d.metadata.config?.models||[]).map(model=>[model.id,model]));
   let history;
-  if(mode==='score_change') {
+  if(mode==='reference_score'||mode==='reference_gain') {
+    history=ReferenceProgress.summarize(d,S.overviewMatches||[],runScope()).map(row=>({...row,currentScore:row.score,
+      score:mode==='reference_gain'?row.gain:row.score,
+      tooltip:`${participantName(row.model)} · ${overviewRound(row.condition,row.generation)} · Reference score: ${pct(row.score)} · ${progressionPoints(row.gain)} vs ${row.baselineGeneration==null?'no comparable baseline':'Round '+(row.baselineGeneration+1)} · ${row.completed} fights · ${row.complete?'complete panel':'partial reference coverage; no gain calculated'}`}));
+  } else if(mode==='score_change') {
     const all=overviewData(d,{...scope,round:'all'}).history;
     const indexed=new Map(all.map(row=>[JSON.stringify([row.model,row.generation,row.condition]),row]));
     const expected=S.overviewProgression?.length?S.overviewProgression:all.filter(row=>row.generation>0&&profiles.get(row.model)?.provider!=='mock');
@@ -3479,12 +3505,14 @@ function learningProgressionData(d,mode) {
     const selected=new Set(overviewData(d).history.map(row=>JSON.stringify([row.model,row.generation,row.condition])));
     history=history.filter(row=>selected.has(JSON.stringify([row.model,row.generation,row.condition])));
   }
-  return {history,chartKey:'learning:'+S.run,signed:mode==='score_change',parity:mode!=='score_change'};
+  return {history,chartKey:'learning:'+S.run+':'+mode,signed:mode==='score_change'||mode==='reference_gain',parity:!['score_change','reference_score','reference_gain'].includes(mode)};
 }
 function learningProgression(d) {
-  if(!(d.metadata.config?.models||[]).some(model=>model.provider!=='mock'))return '';
   const scope=overviewSettings(),mode=scope.progressionMode||'own_initial',view=scope.progressionView||'bars',data=learningProgressionData(d,mode);
-  const descriptions={own_initial:'Direct comparison with your frozen Round 1 strategy, paired by repetition. Positive bars favor the newer version; negative bars favor the earlier version.',
+  const reference=mode==='reference_score'||mode==='reference_gain';
+  const descriptions={reference_score:'Completed evaluation fights against fixed reference scripts only. Frozen LLM Round 1 strategies, tournament fights, preparation tests and self-play are excluded.',
+    reference_gain:'Reference-only score minus the first comparable round, in percentage points. The baseline uses the same reference versions, seeds, rules and repetitions, within the same feedback track (or the shared initial round). A complete panel on both starting sides is required; incomplete rounds have no gain.',
+    own_initial:'Direct comparison with your frozen Round 1 strategy, paired by repetition. Positive bars favor the newer version; negative bars favor the earlier version.',
     own_previous:'Direct comparison with the same repetition and track from the previous round. Zero is parity.',
     previous_pool:'Available fights against previous-round LLM versions, including your own. Fixed reference scripts are excluded. Zero is parity.',
     score_change:'Score at round t minus score at t-1 in the category selected above, in percentage points. Opponent pools and evaluation seeds can change between rounds.'};
@@ -3492,14 +3520,16 @@ function learningProgression(d) {
   const rows=orderCandidates(latest.values(),row=>row.model,
     (a,b)=>participantName(a.model).localeCompare(participantName(b.model))||a.condition.localeCompare(b.condition));
   const measured=data.history.filter(row=>row.score!=null),missing=data.history.length-measured.length;
-  const chartData=mode==='score_change'?data:{...data,signed:true,signedUnit:'net_wins',parity:false,history:data.history.map(row=>({...row,score:row.score==null?null:2*row.score-1,tooltip:`${participantName(row.model)} · ${overviewRound(row.condition,row.generation)} · Net wins: ${progressionNet(row.score==null?null:2*row.score-1)} · ${row.wins} wins / ${row.draws} draws / ${row.losses} losses · ${row.completed} fights`}))};
+  const chartData=learningChartData(data,mode);
   const extra=mode==='own_previous'||mode==='previous_pool';
   const enabled=d.roster?.compare_previous_round??d.metadata.config?.compare_previous_round;
   const needsExtra=extra&&data.history.some(row=>row.generation>=2&&row.score==null);
-  const details=mode==='score_change'
+  const details=reference
+    ?table(['Model','Track','Latest round','Reference-only score','Gain vs baseline','Baseline','Coverage','Completed fights'],rows.map(row=>`<tr><td>${e(participantName(row.model))}</td><td>${e(text(row.condition))}</td><td>R${row.generation+1}</td><td>${pct(row.currentScore)}</td><td>${progressionPoints(row.gain)}</td><td>${row.baselineGeneration==null?'—':'R'+(row.baselineGeneration+1)+' · '+pct(row.baselineScore)}</td><td>${row.complete?'Complete':'Partial / missing'}<small>${row.opponent_versions} references</small></td><td>${row.completed}${row.failures?` · ${row.failures} failed`:''}</td></tr>`))
+    :mode==='score_change'
     ?table(['Model','Track','Latest round','Current score','Vs previous round','Since Round 1','Relative to Round 1'],rows.map(row=>`<tr><td title="${e(row.model)}">${e(participantName(row.model))}</td><td>${e(text(row.condition))}</td><td>R${row.generation+1}</td><td>${pct(row.currentScore)}</td><td>${progressionPoints(row.score)}</td><td>${progressionPoints(row.totalDelta)}<small>R1: ${pct(row.initialScore)}</small></td><td>${row.relativeChange==null?'N/A':(row.relativeChange>0?'+':'')+pct(row.relativeChange)}</td></tr>`))
     :table(['Model','Track','Latest round','Head-to-head score','Win / draw / loss','Opponent versions','Completed fights'],rows.map(row=>`<tr><td title="${e(row.model)}">${e(participantName(row.model))}</td><td>${e(text(row.condition))}</td><td>R${row.generation+1}</td><td>${pct(row.score)}</td><td>${row.wins} / ${row.draws} / ${row.losses}</td><td>${row.opponent_versions}</td><td>${row.completed}${row.failures?` · ${row.failures} failed`:''}</td></tr>`));
-  return `<section class="overview-card" id="learning-progress"><div class="overview-section-head"><h2>Learning progress</h2><div class="chart-controls">${chartActions()}<label class="field">Comparison<select data-learning-mode aria-label="Learning progress comparison">${PROGRESSION_MODES.map(([id,label])=>`<option value="${id}" ${mode===id?'selected':''}>${e(label)}</option>`).join('')}</select></label><label class="field">Display<select data-learning-view aria-label="Learning progress display">${[['bars','Grouped bars'],['lines','Lines'],['latest','Latest values']].map(([id,label])=>`<option value="${id}" ${view===id?'selected':''}>${label}</option>`).join('')}</select></label></div></div><p class="muted">${descriptions[mode]} ${mode!=='score_change'?'Net wins (%) = 100 × (wins − losses) / completed fights. For example, 6 wins and 4 losses gives +20%; 4 wins and 6 losses gives −20%. Draws contribute zero. Zero is parity.':''}</p>${needsExtra&&enabled?'<p class="progression-availability">Previous-round metric collection is enabled. Missing engine fights run after preparation; resume a stopped run to fill gaps.</p>':''}${needsExtra&&!enabled?`<div class="progression-availability">Round 2 reuses existing Round 1 comparisons. To collect comparisons at every later round, including unlimited runs, enable <strong>Also collect current-vs-previous comparisons at every round</strong> in More → Execution & metrics, then resume. ${btn('Execution & metrics','run-metric-collection')}</div>`:''}${missing?`<p class="muted">${missing} round/track observations have no usable comparison yet. Missing values are not scored as zero.</p>`:''}${view==='latest'?details:measured.length?view==='lines'?overviewEvolutionLines(chartData):overviewEvolutionBars(chartData):'<div class="overview-empty">No completed comparison for the selected model and round yet.</div>'}${view!=='latest'&&rows.length?`<details class="overview-details"><summary>Latest values by model and track</summary>${details}</details>`:''}<small class="muted">Completed fights only; model and round filters apply. ${mode==='score_change'?'Changes describe the selected category; they do not establish improvement against fixed opponents.':'Historical comparisons are unscored diagnostics and are not sent as model feedback.'}</small></section>`;
+  return `<div id="learning-progress"><label class="chart-view-choice">Display<select data-learning-view aria-label="Learning progress display">${[['bars','Grouped bars'],['lines','Lines'],['latest','Latest values']].map(([id,label])=>`<option value="${id}" ${view===id?'selected':''}>${label}</option>`).join('')}</select></label><p class="muted">${descriptions[mode]} ${!['score_change','reference_score','reference_gain'].includes(mode)?'Net wins (%) = 100 × (wins − losses) / completed fights. For example, 6 wins and 4 losses gives +20%; 4 wins and 6 losses gives −20%. Draws contribute zero. Zero is parity.':''}</p>${needsExtra&&enabled?'<p class="progression-availability">Previous-round metric collection is enabled. Missing engine fights run after preparation; resume a stopped run to fill gaps.</p>':''}${needsExtra&&!enabled?`<div class="progression-availability">Round 2 reuses existing Round 1 comparisons. To collect comparisons at every later round, including unlimited runs, enable <strong>Also collect current-vs-previous comparisons at every round</strong> in More → Execution & metrics, then resume. ${btn('Execution & metrics','run-metric-collection')}</div>`:''}${missing?`<p class="muted">${missing} round/track observations have no usable comparison yet. Missing values are not scored as zero.</p>`:''}<div id="overview-evolution-chart">${view==='latest'?details:measured.length?view==='lines'?overviewEvolutionLines(chartData):overviewEvolutionBars(chartData):'<div class="overview-empty">No completed comparison for the selected model and round yet.</div>'}</div>${view!=='latest'&&rows.length?`<details class="overview-details"><summary>Latest values by model and track</summary>${details}</details>`:''}<small class="muted">Completed fights only; model and round filters apply. ${reference?'Reference metrics are independent of the Matches category above; model, round, track and repetition filters still apply. Scores pool completed candidate-side fights; gain stays unknown until the reference panel is complete.':mode==='score_change'?'Changes describe the selected category; they do not establish improvement against fixed opponents.':'Historical comparisons are unscored diagnostics and are not sent as model feedback.'}</small></div>`;
 }
 
 function overviewMatchLink(data, who, other, outcome, value, description) {
@@ -3689,13 +3719,13 @@ function summary(d, statistics = null) {
     ),
     cost = sessions.reduce((n, s) => n + Number(s.cost_spent || 0), 0);
   return `<div class="competition-overview">${indexingNotice(S.overviewIndexing)}${overviewFilters(d, data)}${d.metadata.config?.reuse_preparations?notice(`Historical preparation metrics are included for: ${d.metadata.config.reuse_preparations.models.map(participantName).join(", ")}. Their strategies were reused from ${d.metadata.config.reuse_preparations.source}.`):""}${data.scope.source==='references'?notice('This view combines tournament fights and additional fights against evaluation references. The official ranking uses tournament fights.'):''}${data.scope.source==='progression'?notice('Unscored progression diagnostic: current LLM versions face the preceding round. This includes same-model historical opponents; results do not change tournament standings or model feedback.'):''}${failures.length ? `<div class="overview-alert">${failures.length} conversation${failures.length === 1 ? "" : "s"} need attention. <button class="table-button" data-action="overview-failures">Review & retry</button> <button class="table-button" data-action="billing-recovery">Provider recovery</button></div>` : ""}
-  <div class="results-primary"><section class="overview-card" id="results-ranking"><div class="overview-section-head"><div><h2>${data.scope.source==='references'?"Scores including evaluation references":"Model ranking"}</h2><p class="chart-subtitle">${countLabel(data.models.length,'model')} · completed fights in this selection</p></div><div class="chart-controls"><label class="check"><input type="checkbox" data-overview-filter="compactRanking" ${data.scope.compactRanking?'checked':''}>Compact</label>${chartActions()}</div></div>${overviewRanking(data)}</section><section class="overview-card" id="results-progression"><div class="overview-section-head"><div><h2>Progression</h2><p class="chart-subtitle">Match score by round · ${countLabel(new Set(data.history.map(row=>row.generation)).size,'round')}</p></div>${chartActions()}</div>${overviewEvolution(data)}</section></div>
+  <div class="results-primary"><section class="overview-card" id="results-ranking"><div class="overview-section-head"><div><h2>${data.scope.source==='references'?"Scores including evaluation references":"Model ranking"}</h2><p class="chart-subtitle">${countLabel(data.models.length,'model')} · completed fights in this selection</p></div><div class="chart-controls"><label class="check"><input type="checkbox" data-overview-filter="compactRanking" ${data.scope.compactRanking?'checked':''}>Compact</label>${chartActions()}</div></div>${overviewRanking(data)}</section>${progressionPanel(d,data)}</div>
   <section class="overview-card overview-head-to-head" id="results-confrontations"><div class="overview-section-head"><div><h2>${data.matrix.length?'Match matrix':'Head-to-head results'}</h2><p class="chart-subtitle">Who wins against whom?</p></div><div class="chart-controls"><label class="matrix-grouping">Grouping<select data-overview-filter="matrix" aria-label="Matrix grouping"><option value="models" ${data.scope.matrix!=='versions'?'selected':''}>By model</option><option value="versions" ${data.scope.matrix==='versions'?'selected':''}>By strategy version</option></select></label>${data.matrix.length?chartActions():''}</div></div>${data.matrix.length?overviewMatrix(data):`<div class="overview-empty">${data.selected.length?"No head-to-head pairs in this selection.":`No ${data.scope.source==="competition"?"tournament":data.scope.source==='progression'?"previous-round comparison":"reference"} matches yet.`}${statistics?.training_matches?` ${statistics.training_matches} preparation tests recorded; excluded from standings. ${btn("View preparation tests","show-training")}`:''}</div>`}</section>
   <section class="results-accounting" aria-label="Selection totals"><h2>Selection totals</h2><div class="overview-kpis"><div><span>Completed fights</span><strong>${fmt(fightCount(data.selected.filter((v) => v.match.result.status === "completed")))}</strong><small>${fmt(fightCount(data.selected.filter((v) => v.match.result.status !== "completed")))} failed</small></div><div><span>Submitted strategies</span><strong>${sessions.length ? sessions.filter((s) => s.submission || s.status === "submitted").length : d.metadata.manifest?.strategies?.filter(s=>overviewAccept(overviewIdentity(s.id),data.scope)).length ?? data.models.length}${sessions.length ? `<small> / ${sessions.length}</small>` : ""}</strong><small>${d.metadata.config ? d.metadata.config.models.filter(model=>!d.roster?.withdrawn.includes(model.id)&&(!data.scope.model||data.scope.model===model.id)).length : data.models.length} active participants</small></div><div><span>Estimated API cost</span><strong>${sessions.length ? (costUnknown ? "Unknown" : money(cost)) : "N/A"}</strong><small>Selected versions</small></div><div><span>Tokens · selected versions</span><strong>${known.length ? fmt(tokens) : real.length ? "Unknown" : "N/A"}</strong><small>${known.length ? (known.length < real.length || known.some(u=>!u.complete) ? "Partial reported usage" : "Input + output") : real.length ? "Not reported by provider" : "No measured LLM usage"}</small></div></div></section>
   <div class="results-analysis"><h2>Explore the results</h2><p class="muted">Resource use, consistency and execution details.</p>
   ${analysisSection('resources','Cost & resources','Compare score with preparation cost, tokens and tool use.',`<section class="overview-card">${resourcePanel(overviewResourcePoints(d,data),"overview")}</section>${modelUsageCharts(d,data.scope)}`)}
   ${analysisSection('variability','Repetition variability','Inspect the spread between independent preparations.',repetitionVariance(d,data))}
-  ${analysisSection('diagnostics','Diagnostics & strategy details','Fight duration, errors, code complexity and strategy lineages.',`${aiComplexity(d,data)}${lineageChart(d,data)}${fightLengthCard(data.scope)}${learningProgression(d)}${overviewErrors(d,data)}`)}
+  ${analysisSection('diagnostics','Diagnostics & strategy details','Fight duration, errors, code complexity and strategy lineages.',`${aiComplexity(d,data)}${lineageChart(d,data)}${fightLengthCard(data.scope)}${overviewErrors(d,data)}`)}
   </div>
   ${overviewDetails(d, data, statistics)}</div>`;
 }
@@ -5784,7 +5814,7 @@ document.addEventListener("change", async (event) => {
       S.resourceView=n.value;clearChartHover();$('#'+n.dataset.resourceView+'-resource-chart').innerHTML=renderResourceChart(n.dataset.resourceView);
     } else if(n.matches('[data-learning-mode],[data-learning-view]')) {
       const key=n.matches('[data-learning-mode]')?'progressionMode':'progressionView';overviewSettings()[key]=n.value;clearChartHover();
-      LiveDOM.replace($('#learning-progress'),learningProgression(S.detail));
+      LiveDOM.replace($('#results-progression'),progressionPanel(S.detail,overviewData(S.detail)));
     } else if(n.matches('[data-length-setting]')) {
       overviewSettings()[n.dataset.lengthSetting]=n.value;clearChartHover();
       LiveDOM.replace($('#fight-lengths'),fightLengthCard());
