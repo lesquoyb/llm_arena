@@ -47,14 +47,19 @@ palette. Match-matrix green/red retains its row-versus-column meaning.
   simple hyphen, on screen and in PNG titles. Their subtitles contain only the
   selected comparison/opponents. Keep total-spend charts labelled as preparation
   totals, independent of score opponents.
-- Cost & resources starts with Cost to beat: select one or several opponents and
+- Cost & resources starts with a resource goal: select one or several opponents and
   require a score above the threshold against each separately. Show cumulative
-  per-model API spend through the first observed successful round, including all
+  per-model preparation resources through the first observed successful round, including all
   repetitions, tracks and failed/discarded attempts. Earlier-round costs remain
   included under filters. Distinguish not reached, incomplete evaluations and
   partial budgets; preserve these states in PNGs. Complete both starting sides
   and recorded seed schedules. Prefer tournament opponents over historical
   evaluations when both exist; never combine different candidates to pass a set.
+  Measure selects cost, summed preparation time, tokens, tool calls, preparation
+  fights or replay reads. Recover archived-attempt counters where recorded;
+  missing history stays partial. Time is summed work, not campaign elapsed time.
+  PNGs use a compact row per model: identity, bar, total and goal/round state.
+  Preserve partial markers and full names; keep strategy details in the UI.
 - In benchmark monitoring, Score can target an opponent across score charts.
   Show the opponent in chart context and exports; absent fights stay unknown.
   Matrix model visibility removes both axes and its PNG only, without changing

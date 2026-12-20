@@ -6,6 +6,7 @@ from contextlib import closing
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 from pathlib import Path, PureWindowsPath
@@ -716,7 +717,7 @@ class Store(Workspaces):
         sessions = []
         keys = ("model", "participant_revision", "replicate", "generation", "condition", "parent", "parents", "replaces", "parent_checkpoint_sha256",
                 "status", "validity", "conversation_paused", "automatic_retries_paused", "automatic_retry_at", "automatic_retry_attempts", "calls", "completed_calls", "failure", "context_recoveries", "manual_frozen", "steps", "test_matches", "replay_reads", "wall_seconds", "cost_spent",
-                "money_reserved", "discarded_attempt_cost_usd", "token_usage_known", "input_tokens", "output_tokens", "submission", "in_flight", "reserved", "retry_count", "continuation_identity", "provider_parameter_overrides", "budget_stop", "reused_from")
+                "money_reserved", "attempt", "discarded_attempt_cost_usd", "token_usage_known", "input_tokens", "output_tokens", "submission", "in_flight", "reserved", "retry_count", "continuation_identity", "provider_parameter_overrides", "budget_stop", "reused_from")
         from arena.retries import retry_reason
         from arena.reasoning import reported_efforts
         from arena.budget_context import tool_budget_exhausted
@@ -752,6 +753,23 @@ class Store(Workspaces):
         from decimal import Decimal
         from .code_metrics import submission_metrics
         for session in sessions:
+            if session.get('attempt') or Decimal(session.get('discarded_attempt_cost_usd', '0')):
+                archived = sorted(safe_path(root, f"sessions/{session['id']}/restarts").glob('*/state.json'))
+                fields = ('wall_seconds', 'steps', 'test_matches', 'replay_reads', 'input_tokens', 'output_tokens')
+                missing = len(archived) < max(1, int(session.get('attempt', 0)))
+                totals = {field: {'value': None, 'partial': missing} for field in fields}
+                for path in archived:
+                    state = self.json(safe_path(root, path.relative_to(root).as_posix()), {}) or {}
+                    for field in fields:
+                        value = state.get(field)
+                        known = isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+                        if field.endswith('_tokens') and not state.get('token_usage_known'):
+                            known = False
+                        if known:
+                            totals[field]['value'] = (totals[field]['value'] or 0) + value
+                        else:
+                            totals[field]['partial'] = True
+                session['discarded_resources'] = totals
             session['code_metrics'] = submission_metrics(safe_path(root, f"sessions/{session['id']}"), session.get('submission'))
             session['recorded_cost_spent'] = session.get('cost_spent')
             adjustment = (session.get('usage_receipts') or {}).get('cost_adjustment_usd', '0')

@@ -127,9 +127,21 @@ function prepareChartImage(chart, title, context, caption='') {
     clone.querySelectorAll(':scope > div > small').forEach(node=>node.remove());
   }
   for(const row of clone.querySelectorAll('.cost-goal-row')) {
-    Object.assign(row.style,{gridTemplateColumns:'minmax(120px,1fr) minmax(100px,2fr) minmax(160px,1fr)',gap:'6px 16px',padding:'12px 0'});
+    row.querySelector('.cost-goal-evidence')?.remove();
+    row.querySelector('.cost-goal-identity small')?.remove();
+    row.querySelector('.cost-goal-amount small')?.remove();
+    const state=document.createElement('span');
+    state.className='goal-export-state';
+    state.textContent=({reached:'Reached',not_reached:'Not reached',incomplete:'Incomplete'}[row.dataset.goalStatus]||'Unknown')+` · R${row.dataset.goalThrough}`;
+    Object.assign(state.style,{fontSize:'11px',color:'var(--muted)'});
+    row.append(state);
+    Object.assign(row.style,{gridTemplateColumns:'minmax(120px,1.3fr) minmax(64px,1.5fr) max-content minmax(100px,1fr)',gap:'4px 14px',padding:'8px 0'});
     Object.assign(row.querySelector('.workspace-bar-track').style,{gridColumn:'auto',gridRow:'auto'});
+    row.querySelector('.cost-goal-identity strong').style.fontSize='12px';
+    row.querySelector('.cost-goal-amount strong').style.fontSize='13px';
   }
+  const goalRows=clone.querySelector('.cost-goal-rows');
+  if(goalRows)goalRows.style.marginTop='0';
   clone.querySelectorAll('.chart-dimmed,.chart-selected').forEach(node=>node.classList.remove('chart-dimmed','chart-selected'));
   clone.querySelectorAll('[id],[data-chart-key],[tabindex],[href]').forEach(node=>{
     for (const attr of ['id','data-chart-key','tabindex','href']) node.removeAttribute(attr);
@@ -172,7 +184,7 @@ function prepareChartImage(chart, title, context, caption='') {
     throw new Error('No chart data to export.');
   }
   const groupedWidth = compactGroupedBars(clone,{forExport:true});
-  const width = (groupedWidth || rowChart) ? Math.max(320,groupedWidth) : matrixWidth || (clone.querySelector('.cost-goal-rows')?800:0) ||
+  const width = (groupedWidth || rowChart) ? Math.max(320,groupedWidth) : matrixWidth || (goalRows?660:0) ||
     Math.max(640,Math.min(900,chart.clientWidth),...[...chart.querySelectorAll(CHART_EXPORT_WRAPPERS)]
       .map(wrapper=>wrapper.scrollWidth));
 
@@ -182,23 +194,23 @@ function prepareChartImage(chart, title, context, caption='') {
   Object.assign(stage.style,{position:'fixed',left:'-100000px',top:'0',pointerEvents:'none'});
   const page = document.createElement('article');
   Object.assign(page.style,{
-    width:`${Math.ceil(width+36)}px`, padding:'18px', background:'#fff', color:'var(--ink)',
+    width:`${Math.ceil(width+(goalRows?24:36))}px`, padding:goalRows?'12px':'18px', background:'#fff', color:'var(--ink)',
   });
   const heading = document.createElement('h1');
   heading.textContent = title;
-  Object.assign(heading.style,{fontSize:'26px',lineHeight:'1.2',margin:'0 0 8px'});
+  Object.assign(heading.style,{fontSize:goalRows?'20px':'26px',lineHeight:'1.2',margin:'0 0 8px'});
   page.append(heading);
   if (context.length) {
     const subtitle = document.createElement('p');
     subtitle.textContent = context.join(' · ');
-    Object.assign(subtitle.style,{color:'var(--muted)',fontSize:'13px',margin:'0 0 12px'});
+    Object.assign(subtitle.style,{color:'var(--muted)',fontSize:goalRows?'12px':'13px',margin:goalRows?'0 0 8px':'0 0 12px'});
     page.append(subtitle);
   }
   page.append(clone);
   if (caption) {
     const description = document.createElement('p');
     description.textContent = caption;
-    Object.assign(description.style,{color:'var(--muted)',fontSize:'12px',margin:'12px 0 0'});
+    Object.assign(description.style,{color:'var(--muted)',fontSize:goalRows?'11px':'12px',margin:goalRows?'8px 0 0':'12px 0 0'});
     page.append(description);
   }
   stage.append(page);

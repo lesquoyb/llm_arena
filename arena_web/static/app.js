@@ -1245,29 +1245,64 @@ function costToBeatTargets(d) {
   const state=overviewSettings();
   return state.costGoalTargets??(state.scoreOpponent?[state.scoreOpponent]:scoreOpponentChoices(d).filter(row=>row.reference).map(row=>row.id));
 }
-function costToBeatData(d) {
-  const state=overviewSettings(),targets=costToBeatTargets(d),threshold=state.costGoalThreshold??.5;
-  const rows=CostToBeat.summarize(d,S.overviewMatches||[],{...runScope(),targets,threshold,identify:overviewIdentity}).map(row=>{
-    const cost=aggregateModelUsage(row.budget).cost;
-    for(const session of row.budget) {
-      const discarded=Number(session.discarded_attempt_cost_usd??0);
-      if(!Number.isFinite(discarded)||discarded<0)cost.partial=true;
-      else if(discarded>0)cost.value=(cost.value??0)+discarded;
+const GOAL_RESOURCES=[
+  ['cost','Estimated API cost','Cost to beat'],['time','Preparation time (summed)','Time to beat'],
+  ['tokens','Tokens','Tokens to beat'],['tools','Tool calls','Tool calls to beat'],
+  ['tests','Preparation fights','Preparation fights to beat'],['replays','Replay reads','Replay reads to beat'],
+];
+function goalResourceLabel(metric) {return GOAL_RESOURCES.find(([id])=>id===metric)||GOAL_RESOURCES[0];}
+function goalResourceValue(value,metric) {
+  if(value==null)return 'Unknown';
+  if(metric==='cost')return money(value);
+  if(metric==='time')return value<60?`${fmt(value,1)} s`:value<3600?`${fmt(value/60,1)} min`:`${fmt(value/3600,2)} h`;
+  return `${fmt(value)} ${metric==='tokens'?'tokens':metric==='tools'?'calls':metric==='tests'?'fights':'reads'}`;
+}
+function goalResourceTotals(sessions) {
+  const usage=aggregateModelUsage(sessions),resources={cost:{...usage.cost},tokens:{...usage.tokens}};
+  const pending=session=>session.in_flight||session.status==='needs_reconciliation'||Number(session.money_reserved||0)>0;
+  const fields={time:['wall_seconds'],tools:['steps'],tests:['test_matches'],replays:['replay_reads'],tokens:['input_tokens','output_tokens']};
+  for(const [metric,names] of Object.entries(fields)) {
+    const total=resources[metric]||{value:null,partial:false};
+    for(const session of sessions) {
+      if(metric!=='tokens') {
+        const value=session[names[0]];
+        if(Number.isFinite(value)&&value>=0)total.value=(total.value??0)+value;
+        else total.partial=true;
+        if(pending(session))total.partial=true;
+      }
+      if(session.discarded_resources)for(const field of names) {
+        const discarded=session.discarded_resources[field];
+        if(Number.isFinite(discarded?.value)&&discarded.value>=0)total.value=(total.value??0)+discarded.value;
+        if(!discarded||discarded.partial||discarded.value==null)total.partial=true;
+      } else if(session.attempt>0||Number(session.discarded_attempt_cost_usd||0)>0)total.partial=true;
     }
-    return {...row,cost};
+    resources[metric]=total;
+  }
+  for(const session of sessions) {
+    const discarded=Number(session.discarded_attempt_cost_usd??0);
+    if(!Number.isFinite(discarded)||discarded<0)resources.cost.partial=true;
+    else if(discarded>0)resources.cost.value=(resources.cost.value??0)+discarded;
+  }
+  return resources;
+}
+function costToBeatData(d) {
+  const state=overviewSettings(),targets=costToBeatTargets(d),threshold=state.costGoalThreshold??.5,metric=goalResourceLabel(state.costGoalMetric)[0];
+  const rows=CostToBeat.summarize(d,S.overviewMatches||[],{...runScope(),targets,threshold,identify:overviewIdentity}).map(row=>{
+    const resources=goalResourceTotals(row.budget);
+    return {...row,resources,cost:resources.cost,measure:resources[metric]};
   }).sort((a,b)=>(a.status==='reached'?0:1)-(b.status==='reached'?0:1)||
-    (a.cost.partial||a.cost.value==null?Infinity:a.cost.value)-(b.cost.partial||b.cost.value==null?Infinity:b.cost.value)||a.model.localeCompare(b.model));
-  return {targets,threshold,rows};
+    (a.measure.partial||a.measure.value==null?Infinity:a.measure.value)-(b.measure.partial||b.measure.value==null?Infinity:b.measure.value)||a.model.localeCompare(b.model));
+  return {targets,threshold,metric,rows};
 }
 function costToBeatPanel(d) {
   if(!window.CostToBeat)return `<section class="overview-card"><h2>Cost to beat - ${e(competitionDisplayName())}</h2><p class="muted">This view could not load. Restart the local server, then reload this page.</p></section>`;
-  const {targets,threshold,rows}=costToBeatData(d),selected=new Set(targets),choices=scoreOpponentChoices(d);
+  const {targets,threshold,metric,rows}=costToBeatData(d),selected=new Set(targets),choices=scoreOpponentChoices(d);
   for(const id of targets)if(!choices.some(row=>row.id===id))choices.push({id,label:participantName(id),reference:false});
   const comparison=`Score > ${fmt(threshold*100)}% against ${targets.length>1?'each of: ':''}${targets.length?targets.map(participantName).join(', '):'selected opponents'}`;
-  const maximum=Math.max(0,...rows.map(row=>row.cost.value||0))||1;
+  const maximum=Math.max(0,...rows.map(row=>row.measure.value||0))||1;
   const status=row=>row.status==='reached'?`Reached in Round ${row.generation+1}`:row.status==='incomplete'?'Incomplete evaluations':'Not reached';
   const strategyLabel=row=>row.strategy?`Round ${(row.strategy.generation||0)+1} · ${text(row.strategy.condition||'initial')} · Rep. ${Number(row.strategy.replicate||0)+1}`:'No evaluated strategy';
-  return `<section class="overview-card cost-goal-chart" id="cost-to-beat" data-comparison-export-context="${e(comparison)}"><div class="overview-section-head"><div><h2>Cost to beat - ${e(competitionDisplayName())}</h2><p class="chart-subtitle">${e(comparison)}</p></div>${chartActions(!targets.length||!rows.length)}</div><div class="cost-goal-controls"><details class="matrix-visibility cost-goal-picker"><summary class="button">Opponents · ${targets.length} selected</summary><div><div class="actions">${btn('All references','cost-goal-references')}${btn('Clear','cost-goal-clear')}</div><div class="matrix-model-list">${choices.map(row=>`<label class="check"><input type="checkbox" name="cost-goal-target" value="${e(row.id)}" ${selected.has(row.id)?'checked':''}><span>${e(row.label)}</span></label>`).join('')}</div></div></details><label class="field">Score above<select data-cost-goal-threshold aria-label="Cost to beat score threshold">${[.5,.6,.75,.9].map(value=>`<option value="${value}" ${threshold===value?'selected':''}>${fmt(value*100)}% against every opponent</option>`).join('')}</select></label></div><p class="chart-note">Cumulative API preparation spend per model, through the end of the first successful round. All repetitions and tracks included.</p>${!targets.length?'<div class="overview-empty">Choose the opponents you want to beat.</div>':!rows.length?'<div class="overview-empty">No generated candidates for this selection. Selected opponents are excluded as candidates.</div>':`<div class="cost-goal-rows">${rows.map(row=>`<div class="cost-goal-row" data-goal-model="${e(row.model)}" data-goal-status="${row.status}"><div class="cost-goal-identity"><strong>${overviewSwatch(overviewColor(row.model))}${e(participantName(row.model))}</strong><small>${status(row)}</small></div><div class="workspace-bar-track"><span style="width:${100*(row.cost.value??0)/maximum}%;background:${row.status==='reached'?overviewColor(row.model):'var(--border)'}"></span></div><div class="cost-goal-amount"><strong>${row.cost.value==null?'Unknown':money(row.cost.value)+(row.cost.partial?' +':'')}</strong><small>${row.cost.partial?'Partial budget · ':''}Through Round ${row.through+1}${row.status==='reached'?'':' · spent so far'}</small></div><div class="cost-goal-evidence">${row.status==='reached'?`Lowest opponent score: ${pct(row.strategy.worstScore)} · `:''}${row.strategy?`<a href="#${query({view:'run',run:S.run,tab:'code',session:row.strategy.id})}">${e(strategyLabel(row))}</a>`:'No evaluated strategy'}</div></div>`).join('')}</div><details class="overview-details"><summary>Scores against each opponent</summary>${table(['Model','Strategy','Opponent','Score','Completed fights','Coverage'],rows.flatMap(row=>(row.strategy?.scores||[]).map(score=>`<tr><td>${e(participantName(row.model))}</td><td>${e(strategyLabel(row))}</td><td>${e(participantName(score.target))}</td><td>${pct(score.score)}</td><td>${fmt(score.completed)}</td><td>${score.complete?'Complete':'Incomplete / missing'}</td></tr>`)))}</details>`}${chartMethod('<p>The first observed strategy must exceed the threshold separately against every selected opponent. Scores use wins + half draws; both starting sides and the recorded seed schedule must be complete. For each strategy and opponent, tournament fights take priority; otherwise evaluation fights are used. Preparation, self-play and previous-round diagnostics are excluded. Target models are excluded as candidates.</p><p>Budget includes every preparation by that candidate model through the end of the successful round, including failed, withdrawn and discarded attempts, all tracks and repetitions. Model/track/repetition filters choose eligible strategies; a Round filter limits how far to look. Earlier-round spend remains included. This is a round-level total, not the exact instant of the first win. Original resource costs of reused preparations are included where recorded. Unknown or unsettled charges remain partial. Engine compute and opponent preparation costs are not included. Observed success is not a guarantee of future wins.</p>','Goal & budget calculation')}</section>`;
+  return `<section class="overview-card cost-goal-chart" id="cost-to-beat" data-goal-metric="${metric}" data-comparison-export-context="${e(comparison)}"><div class="overview-section-head"><div><h2>${goalResourceLabel(metric)[2]} - ${e(competitionDisplayName())}</h2><p class="chart-subtitle">${e(comparison)}</p></div>${chartActions(!targets.length||!rows.length)}</div><div class="cost-goal-controls"><label class="field">Measure<select data-cost-goal-metric aria-label="Resources to beat measure">${GOAL_RESOURCES.map(([id,label])=>`<option value="${id}" ${id===metric?'selected':''}>${label}</option>`).join('')}</select></label><details class="matrix-visibility cost-goal-picker"><summary class="button">Opponents · ${targets.length} selected</summary><div><div class="actions">${btn('All references','cost-goal-references')}${btn('Clear','cost-goal-clear')}</div><div class="matrix-model-list">${choices.map(row=>`<label class="check"><input type="checkbox" name="cost-goal-target" value="${e(row.id)}" ${selected.has(row.id)?'checked':''}><span>${e(row.label)}</span></label>`).join('')}</div></div></details><label class="field">Score above<select data-cost-goal-threshold aria-label="Goal score threshold">${[.5,.6,.75,.9].map(value=>`<option value="${value}" ${threshold===value?'selected':''}>${fmt(value*100)}% against every opponent</option>`).join('')}</select></label></div><p class="chart-note">Cumulative preparation resources through the first successful round. All repetitions and tracks included; time sums preparation durations.</p>${!targets.length?'<div class="overview-empty">Choose the opponents you want to beat.</div>':!rows.length?'<div class="overview-empty">No generated candidates for this selection. Selected opponents are excluded as candidates.</div>':`<div class="cost-goal-rows">${rows.map(row=>`<div class="cost-goal-row" data-goal-model="${e(row.model)}" data-goal-status="${row.status}" data-goal-through="${row.through+1}"><div class="cost-goal-identity"><strong>${overviewSwatch(overviewColor(row.model))}${e(participantName(row.model))}</strong><small>${status(row)}</small></div><div class="workspace-bar-track"><span style="width:${100*(row.measure.value??0)/maximum}%;background:${row.status==='reached'?overviewColor(row.model):'var(--border)'}"></span></div><div class="cost-goal-amount"><strong>${goalResourceValue(row.measure.value,metric)}${row.measure.value!=null&&row.measure.partial?' +':''}</strong><small>${row.measure.partial?'Partial total · ':''}Through Round ${row.through+1}${row.status==='reached'?'':' · spent so far'}</small></div><div class="cost-goal-evidence">${row.status==='reached'?`Lowest opponent score: ${pct(row.strategy.worstScore)} · `:''}${row.strategy?`<a href="#${query({view:'run',run:S.run,tab:'code',session:row.strategy.id})}">${e(strategyLabel(row))}</a>`:'No evaluated strategy'}</div></div>`).join('')}</div><details class="overview-details"><summary>Scores against each opponent</summary>${table(['Model','Strategy','Opponent','Score','Completed fights','Coverage'],rows.flatMap(row=>(row.strategy?.scores||[]).map(score=>`<tr><td>${e(participantName(row.model))}</td><td>${e(strategyLabel(row))}</td><td>${e(participantName(score.target))}</td><td>${pct(score.score)}</td><td>${fmt(score.completed)}</td><td>${score.complete?'Complete':'Incomplete / missing'}</td></tr>`)))}</details>`}${chartMethod('<p>The first observed strategy must exceed the threshold separately against every selected opponent. Scores use wins + half draws; both starting sides and the recorded seed schedule must be complete. For each strategy and opponent, tournament fights take priority; otherwise evaluation fights are used. Preparation, self-play and previous-round diagnostics are excluded. Target models are excluded as candidates.</p><p>The selected resource total includes every preparation by that candidate model through the end of the successful round, including failed, withdrawn and discarded attempts, all tracks and repetitions. Model/track/repetition filters choose eligible strategies; a Round filter limits how far to look. Earlier-round spend remains included. This is a round-level total, not the exact instant of the first win. Original resource measurements of reused preparations are included where recorded. Time is summed preparation duration, not elapsed campaign time. Recorded archived attempts contribute their measurements; missing history, unknown usage and unsettled charges remain partial. Engine compute and opponent preparation costs are not included. Observed success is not a guarantee of future wins.</p>','Goal & resource totals')}</section>`;
 }
 function refreshCostToBeat() {
   clearChartHover();LiveDOM.replace($('#cost-to-beat'),costToBeatPanel(S.detail));
@@ -3280,7 +3315,7 @@ function chartExportCaption(chart) {
   if(chart.id==='ai-complexity')return chart.querySelector('.complexity-scatter')
     ?'X: match score (0–100%). Y: the selected complexity measure. One point per model, using the current match and strategy selection. Missing scores or measurements are omitted.'
     :'Selected complexity measure by model, using the current match and strategy selection.';
-  if(chart.id==='cost-to-beat')return 'Estimated API preparation spend per model through the end of the first observed successful round, including all repetitions, tracks and failed/discarded attempts. A score above the threshold is required against every selected opponent, on both starting sides. This is observed performance, not a future win guarantee.';
+  if(chart.id==='cost-to-beat')return `${chart.dataset.goalMetric==='time'?'Summed preparation time':chart.dataset.goalMetric==='cost'?'Estimated API spend':'Cumulative preparation resources'} through the first successful round, all tracks/repetitions and recorded attempts. Unreached = total so far; + = partial.`;
   if(chart.id==='model-usage-cost')return 'Estimated preparation cost in USD.';
   if(chart.id==='model-usage-tokens')return 'Input + output tokens used during preparation.';
   if(chart.querySelector('.overview-matrix')) {
@@ -5987,6 +6022,7 @@ document.addEventListener("change", async (event) => {
       const selected=new Set(costToBeatTargets(S.detail));if(n.checked)selected.add(n.value);else selected.delete(n.value);
       overviewSettings().costGoalTargets=[...selected];refreshCostToBeat();return;
     }
+    if(n.matches('[data-cost-goal-metric]')) {overviewSettings().costGoalMetric=goalResourceLabel(n.value)[0];refreshCostToBeat();return;}
     if(n.matches('[data-cost-goal-threshold]')) {overviewSettings().costGoalThreshold=Number(n.value);refreshCostToBeat();return;}
     if(n.name==='ranking-model') {
       const hidden=new Set(overviewSettings().rankingHidden||[]);if(n.checked)hidden.delete(n.value);else hidden.add(n.value);

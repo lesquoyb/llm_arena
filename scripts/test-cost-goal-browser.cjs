@@ -20,9 +20,9 @@ async function main(){
     assert.equal((await page.request.get(url+'/cost-to-beat.js')).status(),200);
     const progression=page.locator('#results-progression');
     const exportInfo=locator=>locator.evaluate(node=>{
-      const {svg}=prepareChartImage(node,node.querySelector('h2,h3').textContent,['unwanted context'],chartExportCaption(node));
+      const {svg,width,height}=prepareChartImage(node,node.querySelector('h2,h3').textContent,['unwanted context'],chartExportCaption(node));
       const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
-      return {title:doc.querySelector('h1').textContent,subtitle:doc.querySelector('article > p').textContent,text:doc.documentElement.textContent,goalControls:!!doc.querySelector('.cost-goal-controls'),progressionControls:!!doc.querySelector('.progression-choice')};
+      return {width,height,title:doc.querySelector('h1').textContent,subtitle:doc.querySelector('article > p').textContent,text:doc.documentElement.textContent,goalControls:!!doc.querySelector('.cost-goal-controls'),progressionControls:!!doc.querySelector('.progression-choice'),evidence:!!doc.querySelector('.cost-goal-evidence')};
     });
     for(const mode of ['match_score','own_initial','own_previous','previous_pool','score_change','reference_score','reference_gain']){
       await page.getByLabel('Progression comparison',{exact:true}).selectOption(mode);
@@ -39,8 +39,35 @@ async function main(){
     const goalInfo=await exportInfo(goal);
     assert.equal(goalInfo.title,'Cost to beat - Synthetic progression');
     assert(goalInfo.subtitle.includes('each of:')&&goalInfo.subtitle.includes('fixed-rush'));
-    assert(goalInfo.text.includes('Reached in Round 3')&&goalInfo.text.includes('Not reached'));
+    assert(goalInfo.text.includes('Reached · R3')&&goalInfo.text.includes('Not reached · R3'));
     assert(!goalInfo.goalControls,'PNG excludes the opponent and threshold controls');
+    assert(!goalInfo.evidence&&goalInfo.height<260&&goalInfo.width<=700,'Compact PNG keeps short rows, totals and outcomes without strategy details');
+    const measure=page.getByLabel('Resources to beat measure',{exact:true});
+    await measure.selectOption('time');
+    assert.match(await goal.locator('[data-goal-model=a] .cost-goal-amount').innerText(),/5 s/);
+    assert.equal((await exportInfo(goal)).title,'Time to beat - Synthetic progression');
+    await measure.selectOption('tools');
+    assert.match(await goal.locator('[data-goal-model=a] .cost-goal-amount').innerText(),/15 calls/);
+    await measure.selectOption('tokens');
+    assert.match(await goal.locator('[data-goal-model=a] .cost-goal-amount').innerText(),/Unknown/,'Missing token usage never becomes zero');
+    await page.evaluate(()=>{
+      window.originalGoalSessions=structuredClone(S.detail.sessions);
+      for(const session of S.detail.sessions)Object.assign(session,{token_usage_known:true,input_tokens:100,output_tokens:20,test_matches:2,replay_reads:1});
+      refreshCostToBeat();
+    });
+    for(const [metric,text] of [['tokens','600 tokens'],['tests','10 fights'],['replays','5 reads']]){
+      await measure.selectOption(metric);
+      assert((await goal.locator('[data-goal-model=a] .cost-goal-amount').innerText()).includes(text));
+    }
+    await page.evaluate(()=>{delete S.detail.sessions.find(s=>s.model==='a').replay_reads;refreshCostToBeat();});
+    assert.match(await goal.locator('[data-goal-model=a] .cost-goal-amount').innerText(),/4 reads \+/,'Known subtotal remains visibly partial');
+    const archived=await page.evaluate(()=>goalResourceTotals([{calls:1,status:'submitted',token_usage_known:true,input_tokens:100,output_tokens:20,
+      cost_spent:'.5',discarded_attempt_cost_usd:'.2',attempt:1,wall_seconds:30,steps:3,test_matches:2,replay_reads:1,
+      discarded_resources:Object.fromEntries(Object.entries({wall_seconds:60,steps:5,test_matches:4,replay_reads:2,input_tokens:500,output_tokens:50}).map(([key,value])=>[key,{value,partial:false}]))}]));
+    assert.deepEqual(Object.fromEntries(Object.entries(archived).map(([key,value])=>[key,value.value])),{cost:.7,tokens:670,time:90,tools:8,tests:6,replays:3});
+    assert(Object.values(archived).every(value=>!value.partial),'Archived attempts are included exactly once');
+    await page.evaluate(()=>{S.detail.sessions=window.originalGoalSessions;refreshCostToBeat();});
+    await measure.selectOption('cost');
     await page.getByLabel('Resource chart display',{exact:true}).selectOption('bars');
     for(const view of ['bars','points']){
       await page.getByLabel('Resource chart display',{exact:true}).selectOption(view);
@@ -71,7 +98,7 @@ async function main(){
     await goal.locator('[name=cost-goal-target][value=fixed-rush]').check();
     assert.equal(await goal.locator('[name=cost-goal-target]:checked').count(),2);
     assert.equal((await values())[0].generation,2);
-    await page.getByLabel('Cost to beat score threshold',{exact:true}).selectOption('0.75');
+    await page.getByLabel('Goal score threshold',{exact:true}).selectOption('0.75');
     assert.equal((await values())[0].cost,2.2);
     // Recorded spend from unsuccessful/discarded attempts remains in the total.
     await page.evaluate(()=>{
@@ -88,11 +115,15 @@ async function main(){
     await page.getByLabel('Competition round',{exact:true}).selectOption('');
     await goal.getByRole('button',{name:'Full screen',exact:true}).click();
     await page.waitForFunction(()=>document.fullscreenElement||document.querySelector('.chart-expanded'));
-    await page.getByLabel('Cost to beat score threshold',{exact:true}).selectOption('0.5');
+    await page.getByLabel('Goal score threshold',{exact:true}).selectOption('0.5');
     assert(await goal.evaluate(node=>node===document.fullscreenElement||node.classList.contains('chart-expanded')));
     const download=page.waitForEvent('download');
     await goal.getByRole('button',{name:'Export PNG',exact:true}).click();
     await (await download).saveAs(path.join(artifacts,'cost-to-beat-export.png'));
+    await measure.selectOption('time');
+    const timeDownload=page.waitForEvent('download');
+    await goal.getByRole('button',{name:'Export PNG',exact:true}).click();
+    await (await timeDownload).saveAs(path.join(artifacts,'time-to-beat-export.png'));
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!document.fullscreenElement&&!document.querySelector('.chart-expanded'));
     await goal.locator('.cost-goal-picker > summary').click();
@@ -104,13 +135,15 @@ async function main(){
       await capture(progression.locator('.overview-section-head'),`progression-heading-${width}.png`);
       await capture(resources,`costs-${width}.png`);
     }
-    const mobile=await exportInfo(goal);assert(mobile.text.includes('Reached in Round 3')&&mobile.text.includes('fixed-rush'));
+    const mobile=await exportInfo(goal);assert(mobile.text.includes('Reached · R3')&&mobile.text.includes('fixed-rush'));
+    assert.equal(mobile.width,goalInfo.width,'Compact PNG width is independent of viewport');
     await page.evaluate(()=>navigate('dashboard'));await page.waitForFunction(()=>S.view==='dashboard');
     await page.evaluate(()=>navigate('run',{run:'progression',tab:'summary'}));
     await goal.waitFor({state:'attached'});
     assert.deepEqual(await page.evaluate(()=>costToBeatTargets(S.detail)),['fixed-passive','fixed-rush'],'Targets persist per run');
+    assert.equal(await page.evaluate(()=>overviewSettings().costGoalMetric),'time','Selected resource persists per run');
     assert.deepEqual(errors,[]);
-    console.log('Goal browser checks passed: progression/cost titles and comparison-only exports, cumulative multi-opponent goals, threshold, incomplete budgets, failed/discarded spend, round limits, fullscreen, PNG, navigation and mobile.');
+    console.log('Goal browser checks passed: progression/cost titles and comparison-only exports, cumulative multi-opponent goals, six resources, compact exports, archived counters, threshold, incomplete totals, failed/discarded spend, round limits, fullscreen, PNG, navigation and mobile.');
   }finally{await browser?.close();server.kill();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

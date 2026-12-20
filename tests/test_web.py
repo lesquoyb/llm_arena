@@ -79,6 +79,28 @@ class WebContractTests(unittest.TestCase):
         sessions = self.store.detail('example')['sessions']
         self.assertEqual(sessions[0]['discarded_attempt_cost_usd'], '0.25')
         self.assertEqual(sessions[0]['cost_spent'], '0.15')
+        self.assertEqual(sessions[0]['discarded_resources']['wall_seconds'], {'value': None, 'partial': True})
+
+    def test_discarded_resource_totals_use_each_archived_attempt_once(self):
+        root = fixture(self.store)
+        journal = Journal(root)
+        try:
+            state = journal.state('mock-repair-r0')
+            state.update(attempt=2, discarded_attempt_cost_usd='0.25')
+            journal.save('mock-repair-r0', state, 'synthetic_budget', {})
+        finally:
+            journal.db.close()
+        for index in range(2):
+            write_json(root / f'sessions/mock-repair-r0/restarts/{index}/state.json', {
+                'wall_seconds': 30, 'steps': 3, 'test_matches': 2, 'replay_reads': 1,
+                'input_tokens': 100, 'output_tokens': 20, 'token_usage_known': index == 0})
+        totals = self.store.detail('example')['sessions'][0]['discarded_resources']
+        self.assertEqual(totals['wall_seconds'], {'value': 60, 'partial': False})
+        self.assertEqual(totals['steps'], {'value': 6, 'partial': False})
+        self.assertEqual(totals['test_matches'], {'value': 4, 'partial': False})
+        self.assertEqual(totals['replay_reads'], {'value': 2, 'partial': False})
+        self.assertEqual(totals['input_tokens'], {'value': 100, 'partial': True})
+        self.assertEqual(totals['output_tokens'], {'value': 20, 'partial': True})
 
     def test_rename_reference_keeps_its_frozen_submission(self):
         app = Application(self.store)

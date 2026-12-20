@@ -371,7 +371,12 @@ chart's subtitle identifies the score opponents. Total cost and token charts
 keep their preparation scope rather than implying an opponent-specific charge.
 
 **Cost & resources → Cost to beat** measures the cumulative budget needed to
-reach a chosen goal. Select one or several **Opponents**, or use **All references**,
+reach a chosen goal. **Measure** switches between estimated API cost, summed
+preparation time, tokens, tool calls, preparation fights and replay reads. The title
+changes with the measure (for example **Time to beat**). These are preparation
+resources; time sums conversation durations across parallel work rather than
+measuring the campaign's elapsed clock time.
+Select one or several **Opponents**, or use **All references**,
 then choose **Score above** (50%, 60%, 75% or 90%). A single observed strategy must
 exceed that threshold against every selected opponent separately; an easy opponent
 cannot compensate for a loss against another. Scores include half points for draws.
@@ -381,10 +386,11 @@ when no tournament comparison exists. Preparation and previous-round diagnostics
 never satisfy the goal. Selected opponent models are excluded as candidates.
 
 Each row reports the first observed successful round, its strategy and its lowest
-opponent score. The budget sums that model's recorded preparation costs through
+opponent score. The total sums that model's selected preparation resource through
 the **end of that round**, across every repetition and track, including failed,
 withdrawn and discarded attempts. It excludes later rounds, opponent costs and
-engine compute. Reused preparations retain their recorded resource costs. This
+engine compute. Reused preparations retain their recorded resources. Archived
+attempts contribute their counters when available; missing history stays partial. This
 is a round-level total, not a reconstruction of the exact instant of the first win.
 Model, track and repetition filters choose eligible winning strategies; Round sets
 an inspection limit. Earlier-round spend and other repetitions/tracks remain in
@@ -392,9 +398,12 @@ the budget so filtering cannot erase the cost of unsuccessful work.
 
 **Not reached** shows spend so far without claiming success. **Incomplete
 evaluations** means a required opponent, side or seed lacks results. Unknown or
-unsettled costs remain **Partial budget** or **Unknown**. **Scores against each
+unsettled costs remain **Partial total** or **Unknown**. **Scores against each
 opponent** exposes the supporting results. Opponents and threshold are remembered
-within the run; full screen and PNG preserve the selected goal and result states.
+within the run, together with the selected measure. Full screen and PNG preserve
+the selected goal and result states. The PNG uses a compact row per model with
+its total and outcome/round; strategy details remain in the interface. A **+**
+marks partial totals, and an unreached goal shows the resources used so far.
 
 **Compare** starts with a searchable run list. Search by name or ID, filter by
 run type, then select runs individually or use **Select shown**. Filtering keeps
