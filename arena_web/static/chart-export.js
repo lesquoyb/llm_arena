@@ -61,6 +61,35 @@ function compactExportBars(chart) {
   return Math.max(320,labelWidth+220+resourceValues);
 }
 
+function prepareMatrixExport(chart) {
+  const matrix=chart.querySelector('.overview-matrix');
+  if(!matrix)return 0;
+  const context=document.createElement('canvas').getContext('2d');
+  context.font=`500 12px ${getComputedStyle(document.body).fontFamily}`;
+  const nameWidth=headers=>Math.max(0,...headers.map(header=>{
+    const label=header.querySelector('abbr')?.cloneNode(true);
+    if(!label)return 0;
+    label.querySelectorAll('small,i').forEach(node=>node.remove());
+    return context.measureText(label.textContent.trim()).width;
+  }));
+  const columns=[...matrix.querySelectorAll('thead th')].slice(1);
+  // Aim for two readable lines, letting exceptionally long names wrap further.
+  const columnWidth=Math.max(104,Math.min(220,Math.ceil(nameWidth(columns)/2)+26));
+  const labelWidth=Math.max(148,Math.min(240,Math.ceil(nameWidth([...matrix.querySelectorAll('tbody th')])/2)+26));
+  const width=Math.max(640,labelWidth+columns.length*columnWidth);
+  Object.assign(matrix.style,{width:`${width}px`,minWidth:`${width}px`,tableLayout:'fixed'});
+  for(const row of matrix.rows)for(const cell of row.cells) {
+    Object.assign(cell.style,{padding:'8px 6px',whiteSpace:'normal'});
+    cell.style.width=`${cell.cellIndex===0?labelWidth:(width-labelWidth)/Math.max(1,columns.length)}px`;
+  }
+  for(const label of matrix.querySelectorAll('abbr')) {
+    Object.assign(label.style,{fontSize:'12px',lineHeight:'1.35',whiteSpace:'normal',overflowWrap:'anywhere',maxWidth:'none'});
+  }
+  for(const score of matrix.querySelectorAll('.overview-cell-score'))score.style.fontSize='18px';
+  for(const results of matrix.querySelectorAll('.overview-cell-results'))results.style.fontSize='11px';
+  return width;
+}
+
 function prepareChartImage(chart, title, context, caption='') {
   const rowChart = chart.querySelector('.overview-ranking,.workspace-bars,.resource-bar-list');
   const clone = chart.cloneNode(true);
@@ -92,6 +121,7 @@ function prepareChartImage(chart, title, context, caption='') {
     Object.assign(node.style,{overflow:'visible',maxHeight:'none',maxWidth:'none'});
   });
   clone.querySelectorAll('.overview-matrix th').forEach(node=>{node.style.position='static';});
+  const matrixWidth=prepareMatrixExport(clone);
   for (const legend of clone.querySelectorAll('.chart-legend,.overview-legend')) {
     if (!legend.textContent.trim()) legend.remove();
   }
@@ -117,7 +147,7 @@ function prepareChartImage(chart, title, context, caption='') {
     throw new Error('No chart data to export.');
   }
   const groupedWidth = compactGroupedBars(clone,{forExport:true});
-  const width = (groupedWidth || rowChart) ? Math.max(320,groupedWidth) :
+  const width = (groupedWidth || rowChart) ? Math.max(320,groupedWidth) : matrixWidth ||
     Math.max(640,Math.min(900,chart.clientWidth),...[...chart.querySelectorAll(CHART_EXPORT_WRAPPERS)]
       .map(wrapper=>wrapper.scrollWidth));
 

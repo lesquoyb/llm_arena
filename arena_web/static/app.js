@@ -3668,7 +3668,7 @@ function overviewMatrix(data) {
   };
   const modelOf = (name) => data.scope.matrix === "versions" ? overviewIdentity(name).model : name;
   const head = (name, scope) => `<th scope="${scope}" style="--model-color:${overviewColor(modelOf(name))}">${label(name)}</th>`;
-  return `<div class="overview-matrix-wrap" role="region" aria-label="Scrollable head-to-head results" tabindex="0"><table class="overview-matrix" style="min-width:${150 + names.length * 112}px" aria-label="Head-to-head results by selected grouping"><thead><tr><th scope="col" class="matrix-axis">Row ↓ vs →</th>${names.map((name) => head(name, "col")).join("")}</tr></thead><tbody>${rows
+  return `<div class="overview-matrix-wrap" role="region" aria-label="Scrollable head-to-head results" tabindex="0"><table class="overview-matrix" style="min-width:calc(var(--matrix-label-width,148px) + ${names.length * 88}px)" aria-label="Head-to-head results by selected grouping"><thead><tr><th scope="col" class="matrix-axis">Row ↓ vs →</th>${names.map((name) => head(name, "col")).join("")}</tr></thead><tbody>${rows
     .map(
       (who) =>
         `<tr>${head(who, "row")}${names

@@ -47,6 +47,9 @@ palette. Match-matrix green/red retains its row-versus-column meaning.
   Show the opponent in chart context and exports; absent fights stay unknown.
   Matrix model visibility removes both axes and its PNG only, without changing
   other scores. Keep these two controls independent.
+- Keep matrix cells and headers dense, with complete names wrapping naturally.
+  PNG exports size columns from the visible names, with readable type independent
+  of the current desktop/mobile viewport.
 - Comparison starts with a searchable, ruled run list, folded after submission.
   Show per-run scores and signed percentage-point differences against an explicit
   reference first. Keep incompatible protocols separate, missing scores blank,

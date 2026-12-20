@@ -117,8 +117,43 @@ async function main(){
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Page overflow at '+width);
       await page.screenshot({path:path.join(artifacts,`opponent-scores-${width}.png`),fullPage:true});
     }
+    // Twelve long model names fit on desktop; exported names use their own width.
+    await page.setViewportSize({width:1440,height:1000});
+    const names=await page.evaluate(()=>{
+      const names=Array.from({length:12},(_,i)=>`synthetic-long-provider-model-${String(i+1).padStart(2,'0')}-reasoning-high`);
+      S.detail=structuredClone(S.detail);
+      S.detail.metadata.config.models=names.map(id=>({id,provider:'openai',model:id}));
+      overviewSettings().matrix='models';overviewSettings().matrixHidden=[];
+      const cells=names.flatMap(who=>names.map(other=>({who,other,score:.75,wins:7,draws:1,losses:2,completed:10,failures:0,
+        entrants:new Set([who]),opponents:new Set([other]),stages:new Set(['.'])})));
+      LiveDOM.replace(document.querySelector('#results-confrontations'),confrontationsPanel({scope:overviewSettings(),matrix:cells}));
+      return names;
+    });
+    const dimensions=await matrix.locator('.overview-matrix-wrap').evaluate(node=>({
+      scroll:node.scrollWidth,available:node.clientWidth,
+      rowHeight:node.querySelector('tbody tr').getBoundingClientRect().height,
+    }));
+    assert(dimensions.scroll<=dimensions.available+1,'Twelve models fit without horizontal scrolling on desktop');
+    assert(dimensions.rowHeight<=66,'Matrix cells stay compact');
+    await matrix.locator('.overview-matrix-wrap').screenshot({path:path.join(artifacts,'matrix-dense-desktop.png')});
+    const exportedMatrix=()=>matrix.evaluate(node=>{
+      const image=prepareChartImage(node,'Synthetic dense matrix',[],chartExportCaption(node));
+      const doc=new DOMParser().parseFromString(image.svg,'image/svg+xml');
+      const headers=[...doc.querySelectorAll('.overview-matrix thead th abbr')];
+      return {width:image.width,names:headers.map(header=>header.textContent.trim()),fontSizes:headers.map(header=>parseFloat(header.style.fontSize))};
+    });
+    const desktopExport=await exportedMatrix();
+    assert.deepEqual(desktopExport.names,names);
+    assert(desktopExport.fontSizes.every(size=>size>=12),'Export header text stays readable');
+    await page.setViewportSize({width:390,height:1000});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Dense matrix scroll stays internal');
+    const mobileExport=await exportedMatrix();
+    assert.deepEqual(mobileExport,desktopExport,'Export names and dimensions are independent of viewport');
+    const denseDownload=page.waitForEvent('download');
+    await matrix.getByRole('button',{name:'Export PNG',exact:true}).click();
+    await (await denseDownload).saveAs(path.join(artifacts,'matrix-dense-export.png'));
     assert.deepEqual(errors,[]);
-    console.log('Score filter browser checks passed: matrix masks on both axes, PNG/native/fallback fullscreen, global/opponent scores, prices/errors, complexity, lineages, reference gain, reset and mobile.');
+    console.log('Score filter browser checks passed: matrix masks/density, readable full-name PNGs independent of viewport, native/fallback fullscreen, global/opponent scores, prices/errors, complexity, lineages, reference gain, reset and mobile.');
   }finally{await browser?.close();server.kill();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

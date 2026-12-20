@@ -56,15 +56,18 @@
 .overview-legend > span[role=button], .chart-legend > span[role=button] { padding: 6px 8px; min-height: 32px; background: var(--surface-subtle); border-radius: 6px; align-items: center; }
 .overview-legend > span[role=button]:hover, .chart-legend > span[role=button]:hover { background: var(--blue-soft); }
 .overview-legend > span.chart-legend-hidden, .chart-legend > span.chart-legend-hidden { background: transparent; }
-.overview-matrix th:first-child { width: 150px; }
-.overview-matrix th, .overview-matrix td { padding: 12px 8px; }
-.overview-matrix abbr { font-size: 12px; line-height: 1.45; }
+.overview-matrix { --matrix-label-width: 148px; }
+.overview-matrix th:first-child { width: var(--matrix-label-width); }
+.overview-matrix th, .overview-matrix td { padding: 6px 4px; }
+.overview-matrix abbr { font-size: 11px; line-height: 1.25; }
 .overview-matrix tbody th[style*="--model-color"] { border-left: 0; padding-left: 8px; }
 .overview-matrix thead th[style*="--model-color"] { border-bottom: 1px solid var(--border); }
 .overview-no-match { color: var(--muted); }
-.overview-matrix .overview-cell-score { font-size: 18px; line-height: 1.5; }
-.overview-matrix .overview-cell-results { color: var(--ink); margin-top: 4px; font-size: 12px; gap: 4px; white-space: normal; }
-.overview-matrix .overview-cell-results a { display: inline-block; }
+.overview-matrix .overview-cell-score { font-size: 16px; line-height: 1.25; }
+.overview-matrix .overview-cell-results { color: var(--ink); margin-top: 2px; font-size: 10px; gap: 0 2px; white-space: normal; }
+.overview-matrix .overview-cell-score a, .overview-matrix .overview-cell-results a { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding: 0 1px; }
+.overview-matrix td > small { display: block; font-size: 9px; }
+.overview-matrix td > small a { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .overview-matrix-wrap { scrollbar-color: #99ada4 var(--surface-subtle); scrollbar-width: thin; }
 .results-analysis { margin-top: 36px; }
 .results-analysis > h2 { font-size: 19px; margin-bottom: 4px; }
@@ -88,6 +91,7 @@
   .results-primary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
 }
 @media (max-width: 780px) {
+  .overview-matrix { --matrix-label-width: 112px; }
   .overview-card { padding: 20px 16px; }
   .results-primary .chart-controls { flex-shrink: 0; }
   .chart-action { min-width: 44px; min-height: 44px; }

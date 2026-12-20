@@ -303,6 +303,9 @@ from both rows and columns, including all their strategy versions. **Show all** 
 **Hide all** restore or clear the display. This preference survives filtering and
 navigation within the run; it changes the matrix and its PNG, not other scores.
 PNG export is disabled while every matching pair is hidden.
+Matrix cells and headers use a compact layout; long names wrap instead of being
+cut off. PNG export chooses its own column widths from the visible names and
+keeps full model labels at a readable size, including when exported from a phone.
 
 The default view leads with model ranking, progression by round and the head-to-head
 matrix. Selection totals follow these comparisons. Resource analyses, detailed
