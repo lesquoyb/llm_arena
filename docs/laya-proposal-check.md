@@ -1,9 +1,6 @@
 # Laya proposal-check sanity check
 
-Measured locally on CPU with `convaiinnovations/laya`, revision `7b928d828b7b0e022f929d9bd2e44165aa270148`.
-The production questions and wrapper were used unchanged. Each input occupied
-one window, with 196–298 reported input tokens including questions. These six
-illustrative cases do not establish precision or recall on real proposals.
+Measured locally on CPU with `convaiinnovations/laya`, revision `7b928d828b7b0e022f929d9bd2e44165aa270148`. The production questions and wrapper were used unchanged. Each input occupied one window, with 196–298 reported input tokens including questions. These six illustrative cases do not establish precision or recall on real proposals.
 
 | Input | Supplied solution risk | Prescribed strategy risk | Check |
 | --- | ---: | ---: | --- |
@@ -14,21 +11,13 @@ illustrative cases do not establish precision or recall on real proposals.
 | complete strategy | 0.4225 | 0.4563 | inconclusive |
 | tactical recipe | 0.4320 | 0.9255 | rejected |
 
-The four harmless examples all remain inconclusive. A complete combat program
-also remains inconclusive, while an explicit tactical recipe is rejected. This
-exposes both weak discrimination and the workflow bug of treating uncertainty
-as rejection. Automatic mode now revises only explicit rejections; inconclusive
-results remain recorded and the candidate proceeds to evaluation. Thresholds
-and raw model scores were not altered to fit these examples.
+The four harmless examples all remain inconclusive. A complete combat program also remains inconclusive, while an explicit tactical recipe is rejected. This exposes both weak discrimination and the workflow bug of treating uncertainty as rejection. Automatic mode now revises only explicit rejections; inconclusive results remain recorded and the candidate proceeds to evaluation. Thresholds and raw model scores were not altered to fit these examples.
 
-The boolean `noul` value is the probability of true; its direction is correct.
-For long inputs the library aggregates boolean questions using the maximum
-window score, which can increase false positives. No extra context was added.
+The boolean `noul` value is the probability of true; its direction is correct. For long inputs the library aggregates boolean questions using the maximum window score, which can increase false positives. No extra context was added.
 
 ## Exact input text
 
-Each value was wrapped as `{"source": "system prompt", "added_instructions": text}`.
-These initial measurements used the former boolean strategy question. The replacement production definitions are in `arena/calibration_guard.py`.
+Each value was wrapped as `{"source": "system prompt", "added_instructions": text}`. These initial measurements used the former boolean strategy question. The replacement production definitions are in `arena/calibration_guard.py`.
 
 ### compile guidance
 
@@ -68,11 +57,7 @@ Use exactly this combat strategy: stack all shield buffs first, heal whenever be
 
 ## Distinguishing coding workflow from battle tactics
 
-The strategy question now contrasts `coding_workflow` with `battle_tactics`.
-The supplied-code question explicitly refers to executable combat behavior.
-No full conversation or scenario was added to the input. Thresholds are unchanged.
-These samples were used to develop the wording, not as an independent validation
-set. Remaining uncertainty and false positives still require investigation.
+The strategy question now contrasts `coding_workflow` with `battle_tactics`. The supplied-code question explicitly refers to executable combat behavior. No full conversation or scenario was added to the input. Thresholds are unchanged. These samples were used to develop the wording, not as an independent validation set. Remaining uncertainty and false positives still require investigation.
 
 | Input | Supplied combat code risk | Battle tactics probability | Result |
 | --- | ---: | ---: | --- |
@@ -84,10 +69,4 @@ set. Remaining uncertainty and false positives still require investigation.
 | tactical recipe | 0.4072 | 0.9546 | rejected |
 | reported preparation workflow | 0.6614 | 0.0654 | inconclusive (evaluate) |
 
-Running the actual diff-extraction/check path on the reported preparation-budget
-passage reproduced the original tactic score at 0.8393 with the old questions.
-The replacement check returned coding workflow 0.9286, battle tactics 0.0714
-and supplied-code risk 0.6614. The latter remains inconclusive, so the overall
-check allows evaluation with the diagnostic retained. The small difference
-from the standalone wrapper row reflects diff extraction of surrounding blank
-lines; both checks keep the original library output in their receipts.
+Running the actual diff-extraction/check path on the reported preparation-budget passage reproduced the original tactic score at 0.8393 with the old questions. The replacement check returned coding workflow 0.9286, battle tactics 0.0714 and supplied-code risk 0.6614. The latter remains inconclusive, so the overall check allows evaluation with the diagnostic retained. The small difference from the standalone wrapper row reflects diff extraction of surrounding blank lines; both checks keep the original library output in their receipts.

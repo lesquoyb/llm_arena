@@ -63,7 +63,9 @@ async function main() {
     await page.screenshot({ path: file('new-competition') });
     await page.locator('#editor-rules > summary').click();
     await page.locator('.roster-disclosure > summary').click();
-    await page.locator('[data-member-build]').first().screenshot({ path: file('character-sheet') });
+    // The full card is taller than the viewport. Keep the editor's unrelated
+    // fixed save bar from covering fields inside this component-only capture.
+    await page.locator('[data-member-build]').first().screenshot({ path: file('character-sheet'), style: '.competition-savebar { visibility: hidden !important; }' });
     await run('summary', '#results-confrontations');
     await page.locator('#results-ranking .overview-ranking li').nth(1).waitFor();
     await page.locator('.results-primary').screenshot({ path: file('ranking-evolution') });
@@ -79,7 +81,7 @@ async function main() {
     await clean();
     await page.screenshot({ path: file('conversation') });
     await run('code', '#source-content pre', '&session=mock-repair-r0');
-    await page.screenshot({ path: file('code-versions') });
+    await page.screenshot({ path: file('code-versions'), fullPage: true });
     await run('matches', '.match-card', '&kind=competition&entrant_model=mock-repair&opponent_model=mock-single');
     await page.locator('#replay-board').waitFor();
     await page.locator('#replay-range').evaluate(node => { node.value = 2; node.dispatchEvent(new Event('input', { bubbles: true })); });

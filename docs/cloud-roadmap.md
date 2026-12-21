@@ -1,18 +1,10 @@
 # Original implementation roadmap
 
-This is a shortened English version of the handoff dated 13 October 2026,
-starting from local commit `f6ddac5`. It records the original requirements,
-not the current backlog. Many items below have since been delivered. See
-[implementation status](implementation-status.md), the [README](../README.md)
-and the [full guide](complete-experiment.md) for current behavior and commands.
+This is a shortened English version of the handoff dated 13 October 2026, starting from local commit `f6ddac5`. It records the original requirements, not the current backlog. Many items below have since been delivered. See [implementation status](implementation-status.md), the [README](../README.md) and the [full guide](complete-experiment.md) for current behavior and commands.
 
 ## Goal and decisions
 
-Deliver an auditable pipeline from configuration to independent conversations,
-submissions, initial strategy, paired control/feedback branches, improved strategy, common reference evaluation
-and reports. Build and validate offline with mocks before enabling paid providers.
-Missing keys must not prevent development. Paid runs require exact models and
-an explicit spending limit.
+Deliver an auditable pipeline from configuration to independent conversations, submissions, initial strategy, paired control/feedback branches, improved strategy, common reference evaluation and reports. Build and validate offline with mocks before enabling paid providers. Missing keys must not prevent development. Paid runs require exact models and an explicit spending limit.
 
 | Decision | Original requirement |
 |---|---|
@@ -29,32 +21,23 @@ an explicit spending limit.
 | Ranking | Matrices and descriptive scores first; Elo optional. |
 | Initial interface | CLI and exported reports; the local web UI was added later. |
 
-Model counts, repetition counts, turn limits, tokens and dollars are configurable.
-Example budgets in this plan were not authorization for spending.
+Model counts, repetition counts, turn limits, tokens and dollars are configurable. Example budgets in this plan were not authorization for spending.
 
 ## Initial state and constraints
 
-The initial runner already built the engine, analyzed strategies, ran symmetric
-matches and round-robin tournaments, froze sources, exported signatures and
-resumed completed match records. The original Windows verification had 11 passing
-tests and 18 demo matches. Linux had not yet been checked. Demo strategies were
-handwritten controls, not model outputs.
+The initial runner already built the engine, analyzed strategies, ran symmetric matches and round-robin tournaments, froze sources, exported signatures and resumed completed match records. The original Windows verification had 11 passing tests and 18 demo matches. Linux had not yet been checked. Demo strategies were handwritten controls, not model outputs.
 
 Keep these pins and semantics:
 
-- Generator `b99a174dd938260d9e47b2e65a208cb32230e26e` and LeekScript
-  `8152f399faf7b418bbc5b2216d755c3822cda23b`.
+- Generator `b99a174dd938260d9e47b2e65a208cb32230e26e` and LeekScript `8152f399faf7b418bbc5b2216d755c3822cda23b`.
 - JDK 25 and Gradle 9.3.1; the upstream wrapper is too old.
 - Winners 0/1 and draw -1; replay teams 1/2.
 - Duration can reach `max_turns + 1` at the turn limit.
-- Operations derive from cores; do not use the ignored upstream example
-  `max_operations_per_entity` field.
+- Operations derive from cores; do not use the ignored upstream example `max_operations_per_entity` field.
 - Elapsed timings are not CPU timings. Polyglot safeguards are not LeekScript budgets.
 - Resume must reject runtime/platform changes rather than silently merging them.
 
-The initial gaps included provider orchestration, MCP, accounting, transactional
-journals, OS writer locks, recursive fingerprints, output quotas and stronger
-artifact checks. A separate Java process and heap limit were not a complete OS sandbox.
+The initial gaps included provider orchestration, MCP, accounting, transactional journals, OS writer locks, recursive fingerprints, output quotas and stronger artifact checks. A separate Java process and heap limit were not a complete OS sandbox.
 
 ## Code map
 
@@ -71,8 +54,7 @@ artifact checks. A separate Java process and heap limit were not a complete OS s
 | `tests/test_arena.py` | Protocol and real-engine checks. |
 | `docs/leekscript-v1/` | Pinned signatures and equipment reference. |
 
-Later modules add experiments, preparation, providers, usage, analysis, exporting
-and the `arena_web` interface. Scientific identity and runtime provenance remain separate.
+Later modules add experiments, preparation, providers, usage, analysis, exporting and the `arena_web` interface. Scientific identity and runtime provenance remain separate.
 
 ## Delivery requirements
 
@@ -87,21 +69,11 @@ and the `arena_web` interface. Scientific identity and runtime provenance remain
 | G: Paired improvement | Separate preparation/feedback/final seeds; no held-out tool access or opponent source disclosure. Clone initial strategy code/history into equal-budget control and feedback branches. Preserve native context and lineage. Compare improved strategy on common frozen initial strategy/fixed opponents, separately from contemporary standings. Verify the whole initial/improved strategies cycle offline. |
 | H: Analysis | Standalone Markdown/HTML and JSON/CSV; matrices, validity, missingness, errors, resource use, generation/model/scenario scores, paired effects and cost/performance curves. Equal-weight conversations; exploratory intervals respect pairs and fixtures. Unknown costs must not become zero in rankings. Totals must be traceable to artifacts. |
 
-The session identity is `(model, repetition, generation, condition)` plus lineage.
-Keep entities for experiments, sessions, calls, submissions, matches, usage and
-feedback. States distinguish submitted, budget exhaustion, generation failure,
-provider unavailability and billing reconciliation. Development interruption is
-not automatically a model failure.
+The session identity is `(model, repetition, generation, condition)` plus lineage. Keep entities for experiments, sessions, calls, submissions, matches, usage and feedback. States distinguish submitted, budget exhaustion, generation failure, provider unavailability and billing reconciliation. Development interruption is not automatically a model failure.
 
-At budget exhaustion or a final message, freeze the last saved state rather than
-choosing the best trial manually. Missing entry points remain `no_submission`.
-Infrastructure retries use retained attempt directories. Replaying native history
-must not silently replace a branch with a new conversation or summary.
+At budget exhaustion or a final message, freeze the last saved state rather than choosing the best trial manually. Missing entry points remain `no_submission`. Infrastructure retries use retained attempt directories. Replaying native history must not silently replace a branch with a new conversation or summary.
 
-Track actual experiment spend separately from hypothetical independent trajectory
-costs so shared initial strategy calls are not charged twice. Preserve input/cache/output and
-reasoning fields according to each provider contract. Limits may be best effort
-when strict billing bounds are unavailable.
+Track actual experiment spend separately from hypothetical independent trajectory costs so shared initial strategy calls are not charged twice. Preserve input/cache/output and reasoning fields according to each provider contract. Limits may be best effort when strict billing bounds are unavailable.
 
 ## Delivery order and completion criteria
 
@@ -111,13 +83,6 @@ when strict billing bounds are unavailable.
 4. One full provider adapter, then another protocol and a configurable compatible endpoint.
 5. Paired initial/improved strategies evaluation and auditable cost/performance reports.
 
-Keep existing commands working, add behavioral checks and document actual commands
-and limitations at each stage. A completed implementation must run the entire
-offline workflow from a clean checkout and make real adapters testable without
-changing the core. A scientific multi-model benchmark still requires selected
-models, keys, prices, repetitions and a spending limit.
+Keep existing commands working, add behavioral checks and document actual commands and limitations at each stage. A completed implementation must run the entire offline workflow from a clean checkout and make real adapters testable without changing the core. A scientific multi-model benchmark still requires selected models, keys, prices, repetitions and a spending limit.
 
-The original deferred scope included new languages, a rich web UI, public hosting,
-distributed execution, opponent code disclosure and advanced batching. The local
-web UI was subsequently implemented. Other deferred work must be assessed from
-current code and status rather than this historical plan.
+The original deferred scope included new languages, a rich web UI, public hosting, distributed execution, opponent code disclosure and advanced batching. The local web UI was subsequently implemented. Other deferred work must be assessed from current code and status rather than this historical plan.
