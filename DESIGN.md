@@ -47,7 +47,18 @@ palette. Match-matrix green/red retains its row-versus-column meaning.
   simple hyphen, on screen and in PNG titles. Their subtitles contain only the
   selected comparison/opponents. Keep total-spend charts labelled as preparation
   totals, independent of score opponents.
-- Cost & resources starts with a resource goal: select one or several opponents and
+- Explore the results is a single analysis workspace. A native, grouped Analysis
+  selector switches between resource goals, performance/resources, cost and token
+  totals, variability, complexity, lineages, fight length and errors. Keep exactly
+  one supplementary analysis visible; remember the selected view per run across
+  filters and navigation. Workspace performance uses the same switcher for scores,
+  resources and details. Ranking, progression and matrix retain their priority.
+- Every chart has a short title/context header with fullscreen and PNG actions,
+  then one shared toolbar for its local parameters. Keep comparison and display
+  together, use labelled native fields and align model/opponent pickers with them.
+  Long methodology belongs below the plot in a disclosure. Disable PNG without
+  chart data; exclude all navigation and parameter toolbars from exports.
+- The resource goal selects one or several opponents and
   require a score above the threshold against each separately. Show cumulative
   per-model preparation resources through the first observed successful round, including all
   repetitions, tracks and failed/discarded attempts. Earlier-round costs remain

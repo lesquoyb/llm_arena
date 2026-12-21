@@ -106,7 +106,6 @@ body[data-view=run] .chart-method { margin-top: 8px; }
 body[data-view=run] .overview-legend > span[role=button] { border-radius: 3px; }
 body[data-view=run] .matrix-grouping { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 body[data-view=run] .matrix-grouping select { min-height: 36px; padding-block: 6px; font-size: 12px; }
-body[data-view=run] #results-confrontations .chart-controls { display: flex; width: auto; align-items: center; gap: 16px; }
 body[data-view=run] .overview-matrix thead th { background: var(--run-band); color: var(--run-band-ink); padding-block: 8px; }
 body[data-view=run] .overview-matrix .matrix-axis { color: var(--run-band-muted); }
 body[data-view=run] .overview-matrix tbody th { background: var(--paper); }
@@ -116,8 +115,6 @@ body[data-view=run] .overview-matrix .overview-cell-score { font-size: 16px; }
 body[data-view=run] .overview-matrix .overview-cell-score a { color: var(--ink); }
 body[data-view=run] .results-analysis { margin-top: 30px; }
 body[data-view=run] .results-analysis > h2 { font-size: 18px; }
-body[data-view=run] .analysis-body > .overview-card { background: transparent; padding-inline: 0; }
-body[data-view=run] .analysis-disclosure > summary { padding-inline: 0; }
 body[data-view=run] .overview-matrix-wrap,
 body[data-view=run] .run-filters,
 body[data-view=run] .tabs { scrollbar-color: var(--control-border) var(--surface-subtle); }
@@ -179,7 +176,6 @@ body[data-view=run] .tabs { scrollbar-color: var(--control-border) var(--surface
   body[data-view=run] .overview-rank-body > div:first-child { flex-wrap: wrap; gap: 6px; }
   body[data-view=run] .overview-rank-body strong { flex-basis: 100%; }
   body[data-view=run] .overview-matrix th:first-child { width: var(--matrix-label-width); }
-  body[data-view=run] #results-confrontations .chart-controls { width: 100%; justify-content: space-between; gap: 8px; }
   body[data-view=run] .matrix-grouping { gap: 6px; min-width: 0; }
   body[data-view=run] .matrix-grouping select { width: 150px; max-width: 100%; font-size: 16px; }
   .run-appearance-option { grid-template-columns: 64px minmax(0,1fr); gap: 5px 12px; padding: 12px; }

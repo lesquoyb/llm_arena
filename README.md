@@ -212,6 +212,10 @@ events, followed by detailed statistics (operations, damage, moves, errors).
 For model-generated strategies, feedback and no-feedback tracks can be inspected
 separately. Built-in strategies keep the same code across rounds.
 
+**Explore the results → Analysis** selects one supplementary view at a time:
+resource goals, performance/resources, totals, variability or diagnostics. Each
+chart keeps its settings together below the title and remembers the choices.
+
 <p align="center"><img src="docs/assets/screenshots/ranking-evolution.png" alt="Model ranking and evolution across rounds" width="820"></p>
 
 **Strategy lineages** connects each submitted version to the version it was

@@ -113,7 +113,7 @@ async function main() {
     const stylesheet = await page.request.get(url + '/charts.css');
     assert.equal(stylesheet.status(), 200);
     assert(stylesheet.headers()['content-type'].includes('text/css'));
-    assert.deepEqual(await page.locator('.analysis-disclosure').evaluateAll(nodes => nodes.map(n => n.open)), [false, false, false]);
+    assert.equal(await page.locator('[data-chart-explorer=run-analysis] > [data-chart-pane]:visible').count(),1);
     assert(await page.locator('#results-confrontations').evaluate(n => n.compareDocumentPosition(document.querySelector('.results-analysis')) & Node.DOCUMENT_POSITION_FOLLOWING));
     assert((await page.locator('.rank-evidence').first().innerText()).includes('20 fights'));
     assert((await page.locator('.rank-evidence').first().innerText()).includes('3 strategy versions'));
@@ -163,18 +163,18 @@ async function main() {
     const file = path.join(artifacts, 'ranking.png'); await png.saveAs(file);
     assert.equal(fs.readFileSync(file).subarray(1, 4).toString(), 'PNG');
     await page.getByRole('button', { name: 'repetition variability', exact: true }).click();
-    assert(await page.locator('#analysis-variability').evaluate(n => n.open));
+    assert.equal(await page.getByLabel('Analysis',{exact:true}).inputValue(),'variability');
     await page.getByLabel('Overview matches', { exact: true }).selectOption('evaluation');
-    assert(await page.locator('#analysis-variability').evaluate(n => n.open), 'Analysis stays open when filters change');
+    assert.equal(await page.getByLabel('Analysis',{exact:true}).inputValue(),'variability','Analysis selection survives filters');
     await page.getByLabel('Overview matches', { exact: true }).selectOption('competition');
-    await page.locator('#analysis-resources > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('resources');
     assert((await page.locator('#overview-resource-chart').innerText()).includes('No complete measurements'));
     // Synthetic measurements exercise zero, unknown and positive costs without API calls.
     await page.evaluate(() => {
       S.resourceView = undefined; S.resourceMetric = undefined;
       const points = [0, .02, .1, null].map((cost, i) => ({ model: 'model-' + i, label: 'Model ' + i, score: .4 + i * .1, cost, tools: i + 1, ops: i * 2, reference: false, totals: { cost } }));
-      const host = document.querySelector('#overview-resource-chart').closest('.overview-card');
-      LiveDOM.update(host, resourcePanel(points, 'overview'));
+      const host = document.querySelector('#overview-resource-chart').closest('.resource-chart');
+      LiveDOM.replace(host, resourcePanel(points, 'overview'));
     });
     assert.equal(await page.getByLabel('Resource chart display').inputValue(), 'points');
     assert.equal(await page.locator('#overview-resource-chart circle').count(), 3);
@@ -184,10 +184,11 @@ async function main() {
     assert(!(await page.locator('#overview-resource-chart').innerText()).includes('Infinity'));
     await page.getByLabel('Resource chart display').selectOption('points');
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('#analysis-diagnostics > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('length');
     await page.locator('#fight-lengths svg.length-histogram').waitFor();
     assert(await page.locator('#fight-lengths svg.length-histogram').evaluate(n => n.getBoundingClientRect().width >= 480));
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.getByLabel('Analysis',{exact:true}).selectOption('resources');
     await page.locator('#overview-resource-chart circle').first().focus();
     assert((await page.locator('#chart-tooltip').innerText()).includes('Model 0'));
     await page.locator('.resource-chart').screenshot({ path: path.join(artifacts, 'resources-mobile.png') });
@@ -204,8 +205,7 @@ async function main() {
     // Complexity XY keeps score on X, including true zero values, across measures.
     await open('one');
     await page.waitForFunction(()=>document.querySelector('.overview-scope')?.textContent.includes('1 fights'));
-    if(!await page.locator('#analysis-diagnostics').evaluate(node=>node.open))
-      await page.locator('#analysis-diagnostics > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('complexity');
     const complexity=page.locator('#ai-complexity');
     const complexityDisplay=page.getByLabel('AI complexity display',{exact:true});
     const complexityMeasure=page.getByLabel('AI complexity measure',{exact:true});

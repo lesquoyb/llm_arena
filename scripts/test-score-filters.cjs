@@ -110,7 +110,7 @@ async function main(){
     await matrix.getByRole('button',{name:'Exit full screen',exact:true}).click();
     assert(!await page.locator('body').evaluate(node=>node.classList.contains('chart-focus-open')));
     // Prices and error counts use the same scored strategies, not unrelated versions.
-    await page.locator('#analysis-resources > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('resources');
     await page.waitForFunction(()=>S.overviewFaults?.sessions?.length===10);
     const points=await page.evaluate(()=>overviewResourcePoints(S.detail,overviewData(S.detail)).map(row=>({model:row.model,score:row.score,cost:row.cost,errors:row.errors,compilations:row.compilations})));
     assert.deepEqual(points.map(row=>({...row,cost:Number(row.cost.toFixed(8))})),[{model:'a',score:.6,cost:.44,errors:2,compilations:1},{model:'b',score:.5,cost:.1,errors:0,compilations:0}]);
@@ -121,7 +121,7 @@ async function main(){
     assert.equal(await resources.locator('circle').count(),2,'Zero errors remain measurable in XY');
     const exported=await resources.evaluate(node=>prepareChartImage(node,'Score vs errors',[scoreBasisLabel()],chartExportCaption(node)).svg);
     assert(exported.includes('Against fixed-passive'));
-    await page.locator('#analysis-diagnostics > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('complexity');
     await page.getByLabel('AI complexity display',{exact:true}).selectOption('points');
     assert.equal(await page.locator('.complexity-scatter circle').count(),2);
     const lineage=await page.evaluate(()=>[...lineageScores()].map(([id,row])=>[id,row.points/row.completed]));

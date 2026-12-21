@@ -32,7 +32,7 @@ async function main(){
       assert(!info.subtitle.includes('historical comparisons and reference gains')&&!info.subtitle.includes('unwanted'));
       assert(!info.progressionControls,'PNG excludes the comparison picker and its orphan label');
     }
-    await page.locator('#analysis-resources > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('goal');
     const goal=page.locator('#cost-to-beat'),resources=page.locator('.resource-chart');
     const values=()=>page.evaluate(()=>costToBeatData(S.detail).rows.map(r=>({model:r.model,status:r.status,generation:r.generation,cost:Number(r.cost.value?.toFixed(6)),partial:r.cost.partial})));
     assert.deepEqual(await values(),[{model:'a',status:'reached',generation:2,cost:2.2,partial:false},{model:'b',status:'not_reached',generation:null,cost:.5,partial:false}]);
@@ -68,6 +68,7 @@ async function main(){
     assert(Object.values(archived).every(value=>!value.partial),'Archived attempts are included exactly once');
     await page.evaluate(()=>{S.detail.sessions=window.originalGoalSessions;refreshCostToBeat();});
     await measure.selectOption('cost');
+    await page.getByLabel('Analysis',{exact:true}).selectOption('resources');
     await page.getByLabel('Resource chart display',{exact:true}).selectOption('bars');
     for(const view of ['bars','points']){
       await page.getByLabel('Resource chart display',{exact:true}).selectOption(view);
@@ -78,6 +79,7 @@ async function main(){
     assert.equal((await exportInfo(page.locator('#model-usage-cost'))).title,'Total estimated API cost - Synthetic progression');
     await page.getByLabel('Score against',{exact:true}).selectOption('fixed-passive');
     assert.equal((await exportInfo(resources)).subtitle,'Against fixed-passive');
+    await page.getByLabel('Analysis',{exact:true}).selectOption('goal');
     await goal.locator('.cost-goal-picker > summary').click();
     const capture=async(locator,name)=>{
       await locator.evaluate(node=>{
@@ -133,7 +135,9 @@ async function main(){
       await capture(goal,`cost-to-beat-${width}.png`);
       await capture(progression,`progression-${width}.png`);
       await capture(progression.locator('.overview-section-head'),`progression-heading-${width}.png`);
+      await page.getByLabel('Analysis',{exact:true}).selectOption('resources');
       await capture(resources,`costs-${width}.png`);
+      await page.getByLabel('Analysis',{exact:true}).selectOption('goal');
     }
     const mobile=await exportInfo(goal);assert(mobile.text.includes('Reached · R3')&&mobile.text.includes('fixed-rush'));
     assert.equal(mobile.width,goalInfo.width,'Compact PNG width is independent of viewport');

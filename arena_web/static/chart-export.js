@@ -90,6 +90,13 @@ function prepareMatrixExport(chart) {
   return width;
 }
 
+function chartHasExportData(chart) {
+  return [...chart.querySelectorAll('svg,table tbody tr,.overview-ranking > li,.resource-score-row,.workspace-bar,.length-row,.error-rate-row,.cost-goal-row')]
+    .some(node=>{
+      const excluded=node.closest('button,summary,details,.chart-toolbar,.overview-section-head,.panel-title');
+      return !excluded||!chart.contains(excluded);
+    });
+}
 function prepareChartImage(chart, title, context, caption='') {
   const comparison=chart.dataset.comparisonExportContext||chart.dataset.rankingExportContext;
   if(comparison)context=[comparison];
@@ -104,7 +111,7 @@ function prepareChartImage(chart, title, context, caption='') {
     if (series) clone.replaceChildren(series);
   }
   clone.querySelectorAll([
-    '.overview-section-head', '.panel-title', '.chart-controls', '.chart-view-choice', '.progression-choice', '.cost-goal-controls',
+    '.overview-section-head', '.panel-title', '.chart-controls', '.chart-toolbar', '.chart-view-choice', '.progression-choice', '.cost-goal-controls',
     '.chart-hidden', '.chart-legend-hidden', '.progression-availability', 'details',
     'p', '.overview-caption', ':scope > small', '#learning-progress > small', '.overview-rank-body > small', '.chart-subtitle',
     'button', 'select', 'input', 'textarea', 'svg title',

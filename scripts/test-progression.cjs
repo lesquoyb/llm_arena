@@ -24,7 +24,7 @@ async function main(){
     const chart=page.locator('#results-progression'),comparison=page.getByLabel('Progression comparison',{exact:true});
     assert.equal(await comparison.inputValue(),'match_score');
     assert(await comparison.isVisible(),'Modes are visible beside the ranking');
-    assert.equal(await page.locator('#analysis-diagnostics').evaluate(node=>node.open),false);
+    assert.equal(await page.getByLabel('Analysis',{exact:true}).inputValue(),'goal');
     for(const mode of ['own_initial','own_previous','previous_pool','score_change']){
       await comparison.selectOption(mode);
       assert(await chart.locator('svg.overview-evolution').count()>0,mode+' has a chart');
@@ -39,7 +39,9 @@ async function main(){
     const ranking=await page.locator('#results-ranking').innerText();
     await comparison.selectOption('reference_gain');
     assert.equal(await page.locator('#results-ranking').innerText(),ranking,'Metric changes preserve ranking');
+    await chart.locator('.chart-method > summary').click();
     assert.match(await chart.innerText(),/first comparable round/);
+    await chart.locator('.chart-method > summary').click();
     const gains=await page.evaluate(()=>learningProgressionData(S.detail,'reference_gain').history.filter(row=>row.model==='a').map(row=>[row.generation,row.score,row.baselineGeneration]));
     assert.deepEqual(gains,[[0,0,0],[1,.5,0],[1,.5,0],[2,1,0],[2,1,0]]);
     await page.getByLabel('Learning progress display',{exact:true}).selectOption('lines');
@@ -71,7 +73,7 @@ async function main(){
       await page.screenshot({path:path.join(artifacts,`reference-progression-${width}.png`),fullPage:true});
     }
     await page.setViewportSize({width:2560,height:1440});
-    await page.locator('#analysis-resources > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('resources');
     await page.locator('[data-resource-axis]').selectOption('ops');
     const resources=page.locator('.resource-chart');
     await resources.locator('.chart-method > summary').click();

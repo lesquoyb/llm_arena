@@ -37,6 +37,8 @@ jobs:
         run: |
           node scripts/test-cost-to-beat.cjs
           node scripts/test-cost-goal-browser.cjs
+      - name: Check analysis navigation and shared chart controls
+        run: node scripts/test-chart-explorer.cjs
       - name: Check benchmark creation and launch confirmation
         run: node scripts/test-benchmark-flow.cjs
       - name: Check run selection and score differences
@@ -57,4 +59,5 @@ jobs:
             runs/progression-browser/
             runs/score-browser/
             runs/cost-goal-browser/
+            runs/chart-explorer-browser/
           if-no-files-found: warn

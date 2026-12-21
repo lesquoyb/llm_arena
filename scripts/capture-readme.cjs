@@ -68,8 +68,9 @@ async function main() {
     await page.locator('#results-ranking .overview-ranking li').nth(1).waitFor();
     await page.locator('.results-primary').screenshot({ path: file('ranking-evolution') });
     await page.locator('#results-confrontations').screenshot({ path: file('matrix') });
-    await page.locator('#analysis-diagnostics > summary').click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('lineages');
     await page.locator('#strategy-lineages svg.lineage-chart').waitFor();
+    await page.mouse.move(1, 1);
     await page.locator('#strategy-lineages').screenshot({ path: file('lineages') });
     await run('conversation', '#conversation-transcript', '&session=mock-repair-r0');
     if (await page.locator('#follow-live').isChecked()) await page.locator('#follow-live').uncheck();

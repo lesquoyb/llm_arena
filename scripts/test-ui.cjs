@@ -137,7 +137,7 @@ async function main() {
       LiveDOM.replace(document.querySelector("#repetition-variance"), repetitionVariance(S.detail, overviewData(S.detail)));
     });
     assert.equal(await page.locator(".repetition-point").count(), 9);
-    await page.locator("#analysis-variability > summary").click();
+    await page.getByLabel('Analysis',{exact:true}).selectOption('variability');
     await page.getByLabel("Repetition grouping").selectOption("model");
     assert.equal(await page.locator(".repetition-point").count(), 3);
     assert((await page.locator("#repetition-variance").innerText()).includes("Feedback tracks pooled"));

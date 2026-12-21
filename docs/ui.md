@@ -327,8 +327,20 @@ opponent. Missing seed information stays unavailable instead of using planned
 seed counts. The color legend replaces the repeated row-versus-column explanation.
 
 The default view leads with model ranking, progression by round and the head-to-head
-matrix. Selection totals follow these comparisons. Resource analyses, detailed
-metrics, conversations, accounting and methodology expand on demand. Numeric
+matrix. Selection totals follow these comparisons. **Explore the results → Analysis**
+shows one supplementary view at a time: resource goals, performance/resources,
+API cost, tokens, variability, complexity, lineages, fight length or errors. The
+views are grouped in a native selector, usable with the keyboard. The selected
+view survives filtering and navigation within the run; local chart settings remain
+independent. The ranking's variability link selects that view and focuses Analysis.
+Workspace **Performance view** uses the same pattern for model scores, resources
+and detailed results.
+
+Each chart places its labelled parameters in one toolbar below its title/context;
+fullscreen and PNG actions stay in the header. Progression keeps Comparison and
+Display together. Model/opponent pickers use the same toolbar. Methodology folds
+below the chart. Empty charts disable PNG, and exported images omit toolbars.
+Detailed metrics, conversations, accounting and methodology expand on demand. Numeric
 columns in detail tables can be sorted. Small matrices fit the available width;
 large matrices scroll within their own container. Full model names are available
 from abbreviated headers.
@@ -370,7 +382,7 @@ contains only the chosen comparison and any targeted opponent. The resource
 chart's subtitle identifies the score opponents. Total cost and token charts
 keep their preparation scope rather than implying an opponent-specific charge.
 
-**Cost & resources → Cost to beat** measures the cumulative budget needed to
+**Analysis → Resources to beat opponents** measures the cumulative budget needed to
 reach a chosen goal. **Measure** switches between estimated API cost, summed
 preparation time, tokens, tool calls, preparation fights and replay reads. The title
 changes with the measure (for example **Time to beat**). These are preparation
