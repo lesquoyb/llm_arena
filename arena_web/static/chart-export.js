@@ -176,7 +176,14 @@ function prepareChartImage(chart, title, context, caption='') {
   clone.querySelectorAll('.overview-matrix th').forEach(node=>{node.style.position='static';});
   const matrixWidth=prepareMatrixExport(clone);
   for (const legend of clone.querySelectorAll('.chart-legend,.overview-legend')) {
-    if (!legend.textContent.trim()) legend.remove();
+    if (!legend.textContent.trim()) {legend.remove();continue;}
+    // Keep each model label intact; wrap whole items rather than words inside
+    // a flex item whose measured dimensions would be frozen into the SVG.
+    Object.assign(legend.style,{display:'block',lineHeight:'1.5'});
+    for(const item of legend.children) {
+      Object.assign(item.style,{display:'inline-block',whiteSpace:'nowrap',minWidth:'max-content',marginRight:'6px',marginBottom:'6px',verticalAlign:'middle'});
+      for(const dot of item.querySelectorAll('i'))Object.assign(dot.style,{display:'inline-block',marginRight:'7px',verticalAlign:'middle'});
+    }
   }
   if (clone.querySelector('.overview-ranking')) {
     const compact=!!chart.querySelector('.overview-ranking.compact');
@@ -252,6 +259,8 @@ function prepareChartImage(chart, title, context, caption='') {
     for(const node of page.querySelectorAll('.matrix-footer,.matrix-footer *')) {
       if(!node.classList.contains('matrix-key'))Object.assign(node.style,{width:'auto',height:'auto'});
     }
+    for(const node of page.querySelectorAll('.chart-legend,.overview-legend,.chart-legend > span,.overview-legend > span'))
+      Object.assign(node.style,{width:'auto',height:'auto'});
     const contents = new XMLSerializer().serializeToString(page);
     return {
       width:imageWidth,height:imageHeight,

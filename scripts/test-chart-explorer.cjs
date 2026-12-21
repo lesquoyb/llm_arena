@@ -96,6 +96,42 @@ async function main(){
     await page.evaluate(()=>navigate('dashboard'));await page.waitForFunction(()=>S.view==='dashboard');
     await page.evaluate(()=>navigate('run',{run:'progression',tab:'summary'}));await analysis.waitFor();
     assert.equal(await analysis.inputValue(),'complexity','Selection survives navigation within the run');
+    // Export the reported model names through the real SVG -> image -> PNG path.
+    // Inspect serialized text geometry too: a trailing version must stay in its chip.
+    await analysis.selectOption('resources');
+    const legendLabels=['Claude Haiku 5.5','Deepseek V4.1 flash','Gemini 2.5 flash lite','GPT6 Luna','Mistral Small 4'];
+    await page.evaluate(labels=>{
+      S.resourceMetric='cost';S.resourceView='points';
+      const costs=[.0713,.0791,.0374,.016,.0387],scores=[1,1,.75,1,.25];
+      const points=labels.map((label,i)=>({model:label,label,cost:costs[i],score:scores[i],color:seriesColor(i)}));
+      LiveDOM.replace(document.querySelector('.resource-chart'),resourcePanel(points,'overview'));
+    },legendLabels);
+    for(const width of [1440,390]){
+      await page.setViewportSize({width,height:1000});
+      await page.waitForFunction(()=>Number(document.querySelector('.resource-scatter').dataset.plotWidth)===chartPlotWidth(document.querySelector('#overview-resource-chart'),340));
+      const geometry=await resource.evaluate(node=>{
+        const exported=prepareChartImage(node,'Score vs mean cost ($) - Synthetic legend check',[],chartExportCaption(node));
+        const xml=new DOMParser().parseFromString(exported.svg,'image/svg+xml');
+        const stage=document.createElement('div');
+        Object.assign(stage.style,{position:'fixed',left:'-100000px',top:'0'});
+        stage.append(document.importNode(xml.querySelector('article'),true));document.body.append(stage);
+        try{
+          const items=[...stage.querySelectorAll('.chart-legend > span')].map(item=>{
+            const range=document.createRange();range.selectNodeContents(item.lastChild);
+            const lines=[...range.getClientRects()],bounds=item.getBoundingClientRect();
+            return {label:item.textContent,lines:lines.length,contained:lines.every(line=>line.left>=bounds.left-1&&line.right<=bounds.right+1&&line.bottom<=bounds.bottom+1)};
+          });
+          const legend=stage.querySelector('.chart-legend').getBoundingClientRect(),article=stage.firstChild.getBoundingClientRect();
+          return {items,insideImage:legend.bottom-article.top<=exported.height};
+        }finally{stage.remove();}
+      });
+      assert.deepEqual(geometry.items.map(item=>item.label),legendLabels);
+      assert(geometry.items.every(item=>item.lines===1&&item.contained),'Full legend names stay on one line inside their exported chip: '+width);
+      assert(geometry.insideImage,'Wrapped legend rows fit in the exported image: '+width);
+      const download=page.waitForEvent('download');
+      await resource.evaluate(node=>exportChartPng(node,{title:'Score vs mean cost ($) - Synthetic legend check',context:[],name:'resource-legend',caption:chartExportCaption(node)}));
+      await (await download).saveAs(path.join(artifacts,`resource-legend-${width}.png`));
+    }
     // The same switcher keeps workspace scores/resources from stacking.
     await page.evaluate(()=>{
       const group={runs:['progression'],models:['a','b'].map((name,index)=>({name,score:.6-index*.1,round:1,condition:'initial',wins:6,draws:0,losses:4,failed:0,conversations:1,mean_cost_usd:.2,total_cost_usd:.2})),scenario:{},internal_matches:0};
@@ -107,7 +143,7 @@ async function main(){
     await workspace.selectOption('details');assert.equal(await page.locator('[data-chart-pane=details] tbody tr').count(),2);
     assert.equal(await page.locator('[data-chart-explorer=workspace-analysis] > [data-chart-pane]:visible').count(),1);
     assert.deepEqual(errors,[]);
-    console.log('Chart explorer passed: one active view, every analysis/export retained, keyboard/focus, filters/navigation, independent settings, fullscreen, workspace views and 1440/390/320 layouts.');
+    console.log('Chart explorer passed: one active view, every analysis/export retained, keyboard/focus, filters/navigation, independent settings, fullscreen, workspace views, intact exported legend names and 1440/390/320 layouts.');
   }finally{await browser?.close();server.kill();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
