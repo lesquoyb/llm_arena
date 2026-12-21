@@ -58,7 +58,11 @@ async function main(){
     assert(matrixExport.includes('Repetitions per model')&&matrixExport.includes('Seeds tested'));
     assert(!matrixExport.includes('Each cell')&&!matrixExport.includes('Read the row'));
     const footerLayout=await matrix.evaluate(node=>{
-      const {svg}=prepareChartImage(node,'Matrix',[],chartExportCaption(node));
+      const sample=node.cloneNode(true);
+      sample.querySelector('[data-matrix-total] strong').textContent='155508 fights';
+      const values=sample.querySelectorAll('[data-matrix-coverage] dd');
+      values[0].textContent='6';values[1].textContent='12';
+      const {svg}=prepareChartImage(sample,'Matrix',[],chartExportCaption(node));
       const doc=new DOMParser().parseFromString(svg,'image/svg+xml');
       const article=document.importNode(doc.querySelector('article'),true);
       Object.assign(article.style,{position:'fixed',left:'-100000px',top:'0'});
@@ -66,10 +70,25 @@ async function main(){
       try {
         const coverage=article.querySelector('[data-matrix-coverage]'),total=article.querySelector('[data-matrix-total]');
         return {height:coverage.getBoundingClientRect().height,offset:Math.abs(coverage.getBoundingClientRect().top-total.getBoundingClientRect().top),
-          labelsInline:[...coverage.children].every(field=>Math.abs(field.querySelector('dt').getBoundingClientRect().top-field.querySelector('dd').getBoundingClientRect().top)<1)};
+          labelsInline:[...coverage.children].every(field=>field.getBoundingClientRect().height<=20),
+          noOverlap:article.querySelector('.matrix-legend').getBoundingClientRect().top>=coverage.getBoundingClientRect().bottom,
+          noWrap:[...coverage.querySelectorAll('[data-matrix-field]')].every(field=>getComputedStyle(field).whiteSpace==='nowrap')};
       } finally {article.remove();}
     });
-    assert(footerLayout.height<20&&footerLayout.offset<4&&footerLayout.labelsInline,'Export keeps repetition/seed values on the same line as their labels and fight total');
+    assert(footerLayout.height<=20&&footerLayout.offset<4&&footerLayout.labelsInline,'Export keeps repetition/seed values on the same line as their labels and fight total');
+    assert(footerLayout.noWrap&&footerLayout.noOverlap,'Multi-digit seed count cannot wrap into the legend');
+    const footerDownload=page.waitForEvent('download');
+    await matrix.evaluate(node=>{
+      const sample=node.cloneNode(true);
+      const names=['mistral-codestral-latest','mistral-ministral-14b-latest','mistral-ministral-3b-latest','mistral-ministral-8b-latest','ollama-qwen3-5-4b'];
+      const matrix=names.flatMap(who=>names.map(other=>({who,other,score:.27,wins:2452,draws:3427,losses:9565,completed:15444,failures:0,entrants:new Set([who]),opponents:new Set([other]),stages:new Set(['.'])})));
+      const template=document.createElement('template');template.innerHTML=overviewMatrix({scope:overviewSettings(),matrix});
+      sample.querySelector('.overview-matrix-wrap').replaceWith(template.content.querySelector('.overview-matrix-wrap'));
+      sample.querySelector('[data-matrix-total] strong').textContent='155508 fights';
+      const values=sample.querySelectorAll('[data-matrix-coverage] dd');values[0].textContent='6';values[1].textContent='12';
+      return exportChartPng(sample,{title:'Synthetic matrix footer',context:[],caption:chartExportCaption(node),name:'matrix-footer'});
+    });
+    await (await footerDownload).saveAs(path.join(artifacts,'matrix-footer.png'));
     await page.getByLabel('Matrix grouping',{exact:true}).selectOption('versions');
     assert.equal((await coverage()).fights,34,'Strategy grouping also includes its displayed same-model comparisons');
     assert(!await matrix.locator('tbody th').evaluateAll(nodes=>nodes.some(node=>node.textContent.trim().startsWith('a'))),'Hidden models remain hidden in strategy-version grouping');

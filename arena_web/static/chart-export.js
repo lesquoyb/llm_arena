@@ -117,18 +117,29 @@ function prepareChartImage(chart, title, context, caption='') {
     'button', 'select', 'input', 'textarea', 'svg title',
   ].join(',')).forEach(node=>node.remove());
   if(coverage) {
-    Object.assign(coverage.style,{margin:'0',gap:'8px 18px'});
+    // Use normal inline/block flow for the exported footer. Nested flex/dl
+    // dimensions become stale when computed styles are frozen for SVG rasterizing.
+    const compact=document.createElement('span');
+    compact.setAttribute('data-matrix-coverage','');
     for(const field of coverage.children) {
-      Object.assign(field.style,{display:'flex',alignItems:'baseline',gap:'4px'});
-      field.querySelector('dt').append(':');
-      field.querySelector('dd').style.margin='0';
+      const pair=document.createElement('span');
+      pair.setAttribute('data-matrix-field','');
+      pair.textContent=field.querySelector('dt').textContent+': '+field.querySelector('dd').textContent;
+      Object.assign(pair.style,{display:'inline-block',whiteSpace:'nowrap',marginRight:'18px',fontSize:'12px',lineHeight:'20px'});
+      compact.append(pair);
     }
     const footer=clone.querySelector('.matrix-footer');
     if(footer) {
-      footer.querySelector('.matrix-total').after(coverage);
-      Object.assign(footer.style,{justifyContent:'flex-start',gap:'8px 24px'});
-      footer.querySelector('.matrix-legend').style.flexBasis='100%';
-    } else clone.append(coverage);
+      const summary=document.createElement('div'),total=footer.querySelector('.matrix-total'),legend=footer.querySelector('.matrix-legend');
+      Object.assign(summary.style,{display:'block',lineHeight:'20px'});
+      Object.assign(total.style,{display:'inline-block',marginRight:'24px',whiteSpace:'nowrap'});
+      summary.append(total,compact);
+      Object.assign(footer.style,{display:'block'});
+      Object.assign(legend.style,{display:'block',marginTop:'8px',lineHeight:'20px'});
+      for(const item of legend.children)Object.assign(item.style,{display:'inline-block',whiteSpace:'nowrap',marginRight:'20px'});
+      for(const key of legend.querySelectorAll('.matrix-key'))Object.assign(key.style,{display:'inline-block',marginRight:'7px'});
+      footer.replaceChildren(summary,legend);
+    } else clone.append(compact);
   }
   if (clone.classList.contains('resource-chart')) {
     clone.querySelectorAll(':scope > div > small').forEach(node=>node.remove());
@@ -235,6 +246,11 @@ function prepareChartImage(chart, title, context, caption='') {
     });
     for (const [node,styles] of styled) {
       for (const [name,value] of styles) node.style.setProperty(name,value);
+    }
+    // Let the footer reflow in the SVG image instead of retaining measured
+    // flex widths/heights from the staging document. Keep legend keys sized.
+    for(const node of page.querySelectorAll('.matrix-footer,.matrix-footer *')) {
+      if(!node.classList.contains('matrix-key'))Object.assign(node.style,{width:'auto',height:'auto'});
     }
     const contents = new XMLSerializer().serializeToString(page);
     return {
