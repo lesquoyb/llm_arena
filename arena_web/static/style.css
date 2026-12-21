@@ -858,6 +858,9 @@ pre.source {
 .match-card small {
   font-size: 9px;
 }
+.replay-legend { display: flex; flex-wrap: wrap; align-items: baseline; width: fit-content; max-width: 100%; gap: 6px 24px; margin: 10px auto 12px; }
+.replay-legend > p { flex: 0 1 auto; min-width: 0; max-width: 100%; margin: 0; font-size: 12px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
+.replay-legend strong { white-space: nowrap; }
 .board {
   width: 100%;
   max-height: 420px;
@@ -885,6 +888,14 @@ pre.source {
 .board .dead {
   opacity: 0.22;
 }
+.board .leek-leaf-back { fill: #326949; stroke: #234c36; stroke-width: .65; stroke-linejoin: round; }
+.board .leek-leaf-mid { fill: #528b50; stroke: #2e633f; stroke-width: .65; stroke-linejoin: round; }
+.board .leek-leaf-front { fill: #77a45d; stroke: #386e44; stroke-width: .65; stroke-linejoin: round; }
+.board .leek-stalk { fill: #fff9e9; stroke: var(--entity-color); stroke-width: .9; }
+.board .leek-stalk-line { fill: none; stroke: #c9dbc0; stroke-width: .65; }
+.board .leek-team-band { fill: var(--entity-color); }
+.board .leek-label { fill: #243b4a; paint-order: stroke; stroke: #fff9e9; stroke-width: .7; stroke-linejoin: round; }
+.board .replay-hp-track { fill: #d3dddb; }
 .replay-controls {
   display: flex;
   gap: 9px;

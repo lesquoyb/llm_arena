@@ -29,6 +29,14 @@ Keep success green, warnings amber, and errors red, with text labels. Model,
 provider and reference chart colors are data identities, independent of the UI
 palette. Match-matrix green/red retains its row-versus-column meaning.
 
+Replay units use self-contained SVG leek pictograms: green leaf fans, pale stems,
+team-colored outlines/bands and footprints. IDs, health bars and the active-unit
+ring stay separate from the glyph. Summons use a shorter bulb silhouette; dead
+units retain the existing faded state. No external images, sprites or fonts are
+needed. Draw units back to front and leave room above map edges for the leaves.
+Keep the two side labels on one centered row when they fit; wrapped rows align
+left. Omit a shared round from these labels, retaining rounds when they differ.
+
 ## Composition
 
 - Use a quiet horizontal navigation bar. Blue ink identifies the current page

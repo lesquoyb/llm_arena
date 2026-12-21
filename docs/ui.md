@@ -374,6 +374,12 @@ Round 1 is the initial submission. Round 2 has two alternative branches, with an
 
 Matrix cells show score and wins / draws / losses from the row model's perspective; each model name carries its chart color on both axes, and the cell tint deepens with the size of the lead. Click a result to open the relevant fights. Tournament diagonals are omitted because versions of the same model are grouped. The accounting section reconciles tournament, reference and diagnostic mirror counts for the whole competition; preparation tests are listed separately.
 
+Replay leeks are drawn as local SVG pictograms rather than circles. Their stem
+outline, band, footprint and health bar retain the side's chart color. IDs remain
+on the stems, an oval at the feet marks the active unit, and summons have a shorter
+bulb shape. Dead units fade. These are schematic symbols, not official game assets;
+no external images or network requests are needed.
+
 Cost and tokens describe preparation of the selected versions regardless of match category. Reported tokens are counted even at zero prices and without limits; missing usage remains unknown or is marked partial. Mock participants have no LLM tokens. Replay legends identify the models by side and color.
 
 **Progression** and score/resource charts include the competition name in their

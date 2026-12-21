@@ -2590,7 +2590,7 @@ function modelPicker(d, journal = false) {
     )
     .join("")}</select>`;
 }
-function strategyName(id) {
+function strategyName(id, {includeRound=true}={}) {
   const session=S.detail?.sessions.find(s=>s.id===id);
   const origin=S.detail?.metadata.manifest?.strategies?.find(s=>s.id===id)?.origin;
   if (!session && !origin && !/^(.*)-r\d+(?:-g\d+-(?:control|feedback))?$/.test(String(id || ""))) return id ? participantName(id) : "Competition";
@@ -2598,7 +2598,7 @@ function strategyName(id) {
   const model=S.detail?.metadata.config?.models.find(model=>model.id===item.model);
   const fixed=model?.profile==='saved-strategy';
   const description=fixed?(model.strategy?.origin?.reference?'fixed reference · same code':'frozen strategy · same code'):model?.provider==='mock'?'scripted test fixture':item.generation?`revised ${item.condition==='feedback'?'with':'without'} feedback`:'initial strategy';
-  return `Round ${item.generation+1} · ${participantName(item.model)} · repetition ${item.replicate+1} · ${description}${fixed&&item.generation?' · '+text(item.condition):''}`;
+  return `${includeRound?`Round ${item.generation+1} · `:''}${participantName(item.model)} · repetition ${item.replicate+1} · ${description}${fixed&&item.generation?' · '+text(item.condition):''}`;
 }
 function sessionLabel(session) {
   const fixed=S.detail?.metadata.config?.models.find(model=>model.id===session.model)?.profile==='saved-strategy';
@@ -4750,6 +4750,8 @@ async function loadMatch() {
   const row = S.matches.find((m) => m.path === path),
     result = data.result;
   const palette=replayColors(row);
+  const rounds=row.sides.map(id=>overviewIdentity(id).generation);
+  const sharedRound=rounds.length>1&&rounds.every(round=>Number.isFinite(round)&&round===rounds[0]);
   const sources=(await api('/api/match/sources',{run:S.run,path})).sources;
   if(epoch!==S.epoch||S.matchPath!==path)return;
   $("#match-detail").innerHTML =
@@ -4758,7 +4760,7 @@ async function loadMatch() {
         ? `<div class="replay-legend">${Object.entries(row.sides)
             .map(
               ([side, id]) =>
-                `<p style="border-left:6px solid ${palette.colors[side]};padding-left:10px"><strong>Side ${Number(side) + 1}${palette.names[side].startsWith('Side')?'':' · '+palette.names[side]}</strong>: ${e(strategyName(id))}</p>`,
+                `<p style="border-left:3px solid ${palette.colors[side]};padding-left:6px"><strong>Side ${Number(side) + 1}${palette.names[side].startsWith('Side')?'':' · '+palette.names[side]}</strong>: ${e(strategyName(id,{includeRound:!sharedRound}))}</p>`,
             )
             .join(
               "",
@@ -4862,6 +4864,15 @@ function replayEventText(value,entities) {
   }
   return output;
 }
+function replayLeekGlyph(entity) {
+  const leaves=entity.summon
+    ? '<path class="leek-leaf-back" d="M0-8C-5-10-7-14-6-18C-1-17 1-13 0-8Z"/><path class="leek-leaf-front" d="M0-8C0-14 3-17 7-17C7-12 4-9 0-8Z"/>'
+    : '<path class="leek-leaf-back" d="M-2-9C-8-12-10-18-9-24C-4-22 0-16 1-10Z"/><path class="leek-leaf-mid" d="M-1-9C-4-15-4-23-1-28C3-23 4-15 2-9Z"/><path class="leek-leaf-front" d="M0-9C1-17 6-22 11-23C10-16 6-11 2-9Z"/>';
+  const body=entity.summon
+    ? '<rect class="leek-stalk" x="-5.5" y="-9" width="11" height="12" rx="4"/>'
+    : '<path class="leek-stalk" d="M-4-12Q0-10 4-12L3.5 0Q3 4 0 4Q-3 4-3.5 0Z"/><path class="leek-stalk-line" d="M0-9V0"/>';
+  return `<g class="replay-leek ${entity.summon?'replay-leek-summon':''}" aria-hidden="true">${leaves}${body}<path class="leek-team-band" d="M-3.5-1Q0 1 3.5-1L3 1.5Q0 4-3 1.5Z"/><text class="entity-label leek-label" x="0" y="-5" style="font-size:${String(entity.id).length>2?3.5:5}px">${e(entity.id)}</text></g>`;
+}
 function renderReplay(index) {
   if (!R || !$("#replay-board")) return;
   index = Math.max(0, Math.min(R.events.length, index));
@@ -4873,7 +4884,7 @@ function renderReplay(index) {
     ymax = Math.max(...R.cells.map((c) => c.y));
   $("#replay-board").setAttribute(
     "viewBox",
-    `-20 -24 ${xmax + 40} ${ymax + 48}`,
+    `-20 -42 ${xmax + 40} ${ymax + 66}`,
   );
   const shot =
       state.last && [12, 16].includes(state.last.code)
@@ -4893,11 +4904,13 @@ function renderReplay(index) {
       : "") +
     entities
       .filter((v) => v.born)
+      .sort((a,b)=>(R.cellsById.get(a.cellPos)?.y||0)-(R.cellsById.get(b.cellPos)?.y||0)||
+        (R.cellsById.get(a.cellPos)?.x||0)-(R.cellsById.get(b.cellPos)?.x||0))
       .map((v) => {
         const c = R.cellsById.get(v.cellPos);
         if (!c) return "";
         const color = replayTeamColor(v.team);
-        return `<g data-entity="${v.id}" data-summon="${!!v.summon}" class="${v.alive ? "" : "dead"}"><ellipse cx="${c.x}" cy="${c.y + 2}" rx="10" ry="5" fill="${color}" opacity=".18"/>${state.actor === v.id ? `<circle cx="${c.x}" cy="${c.y - 5}" r="10" fill="none" stroke="${color}" stroke-width="1"/>` : ""}${v.summon ? `<rect x="${c.x - 6}" y="${c.y - 11}" width="12" height="12" rx="2" fill="${color}"/>` : `<circle cx="${c.x}" cy="${c.y - 5}" r="7" fill="${color}"/>`}<text class="entity-label" x="${c.x}" y="${c.y - 5}">${v.id}</text><rect x="${c.x - 9}" y="${c.y - 16}" width="18" height="2" rx="1" fill="#cdd6e7"/><rect x="${c.x - 9}" y="${c.y - 16}" width="${18 * Math.max(0, Math.min(1, v.life / (v.maxLife || 1)))}" height="2" rx="1" fill="${color}"/><title>${e(v.name)} · ${v.life}/${v.maxLife} HP · cell ${v.cellPos}</title></g>`;
+        return `<g data-entity="${v.id}" data-summon="${!!v.summon}" class="replay-unit ${v.alive ? "" : "dead"}" transform="translate(${c.x} ${c.y})" style="--entity-color:${color}"><ellipse class="leek-footprint" cx="0" cy="3" rx="9" ry="3.5" fill="${color}" opacity=".2"/>${state.actor === v.id ? `<ellipse class="replay-active-ring" cx="0" cy="3" rx="11" ry="5" fill="none" stroke="${color}" stroke-width="1.2"/>` : ""}${replayLeekGlyph(v)}<rect class="replay-hp-track" x="-9" y="-34" width="18" height="2" rx="1"/><rect class="replay-hp-value" x="-9" y="-34" width="${18 * Math.max(0, Math.min(1, v.life / (v.maxLife || 1)))}" height="2" rx="1" fill="${color}"/><title>${e(v.name)} · ${v.life}/${v.maxLife} HP · cell ${v.cellPos}</title></g>`;
       })
       .join("");
   $("#replay-range").value = index;

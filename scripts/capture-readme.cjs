@@ -87,8 +87,9 @@ async function main() {
     await clean();
     const clip = await page.evaluate(() => {
       const start = document.querySelector('.replay-legend').getBoundingClientRect();
+      const board = document.querySelector('#replay-board').getBoundingClientRect();
       const end = document.querySelector('#replay-events').getBoundingClientRect();
-      return { x: start.x, y: start.y, width: start.width, height: end.bottom - start.top + 16 };
+      return { x: board.x, y: start.y, width: board.width, height: end.bottom - start.top + 16 };
     });
     assert(clip.y >= 0 && clip.y + clip.height <= 2200, 'Replay capture fits the viewport');
     await page.screenshot({ path: file('replay'), clip });

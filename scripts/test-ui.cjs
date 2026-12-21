@@ -1510,7 +1510,10 @@ async function main() {
       ),
     );
     await page.getByRole("button", { name: "Matches", exact: true }).click();
-    await page.locator("#replay-board circle").first().waitFor();
+    await page.locator("#replay-board .replay-leek").first().waitFor();
+    assert.equal(await page.locator('#replay-board .replay-leek:not(.replay-leek-summon)').count(), 2);
+    assert.equal(await page.locator('#replay-board image, #replay-board use').count(), 0, 'Leeks are self-contained vector shapes');
+    const initialReplayPosition=await page.locator('#replay-board [data-entity="0"]').getAttribute('transform');
     // Distinct model chart colors replace blue/orange; each side's leeks share its column and color.
     const replaySides = await page.evaluate(() => {
       const legend = [...document.querySelectorAll(".replay-legend p")].map(p => [p.textContent, p.style.borderLeftColor]);
@@ -1532,7 +1535,11 @@ async function main() {
       n.value = 6;
       n.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    assert.equal(await page.locator('[data-summon="true"] rect').count(), 3);
+    assert.equal(await page.locator('[data-summon="true"] .replay-leek-summon').count(), 1);
+    assert.equal(await page.locator('[data-summon="true"] .replay-hp-track').count(), 1);
+    assert.equal(await page.locator('[data-summon="true"] .replay-hp-value').count(), 1);
+    assert.notEqual(await page.locator('#replay-board [data-entity="0"]').getAttribute('transform'), initialReplayPosition, 'The leek follows its recorded cell');
+    assert.equal(await page.locator('#replay-board [data-entity="1"] .replay-hp-value').getAttribute('width'), '0', 'Damage updates the health bar independently of the glyph');
     assert(
       (await page.locator("#replay-entities").innerText()).includes(
         "Summon · Fixture bulb",
@@ -1556,6 +1563,23 @@ async function main() {
     });
     assert((await page.locator("#replay-label").innerText()).includes("dies"));
     assert.equal(await page.locator("#replay-board .dead").count(), 1);
+    assert.equal(await page.locator('#replay-board .dead .replay-leek').count(), 1);
+    const replayViewport=page.viewportSize();
+    for(const width of [1440,390,320]){
+      await page.setViewportSize({width,height:1000});
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Replay overflow at '+width);
+      await page.locator('#replay-board').screenshot({path:path.join(artifacts,`replay-leeks-${width}.png`)});
+      const bounds=await page.locator('#replay-board').evaluate(board=>{
+        const view=board.viewBox.baseVal;
+        return [...board.querySelectorAll('.replay-unit')].every(node=>{
+          const box=node.getBBox(),point=board.createSVGPoint();point.x=box.x;point.y=box.y;
+          const top=point.matrixTransform(node.transform.baseVal.consolidate().matrix);
+          return top.y>=view.y&&top.x>=view.x&&top.x+box.width<=view.x+view.width;
+        });
+      });
+      assert(bounds,'Leek leaves and health bars fit within the board');
+    }
+    await page.setViewportSize(replayViewport);
     await page.screenshot({
       path: path.join(artifacts, "replay.png"),
       fullPage: true,
