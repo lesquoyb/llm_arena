@@ -16,6 +16,29 @@ const fmt = (v, digits = 0) =>
     : Number(v).toLocaleString("en-US", { maximumFractionDigits: digits });
 const pct = (v) => (v == null ? "N/A" : fmt(v * 100, 1) + "%");
 const money = (v) => (v == null ? "Unknown" : "$" + fmt(v, 6));
+let chartPriceDigits=(()=>{const value=localStorage.getItem('arena-chart-price-decimals');return value!==null&&/^[0-8]$/.test(value)?Number(value):null;})();
+function chartMoney(value) {
+  if(value==null)return 'Unknown';
+  if(chartPriceDigits===null) {
+    const size=Math.abs(Number(value));
+    return size>0&&size<1e-12?'$'+Number(value).toExponential(2):'$'+fmt(value,Math.min(12,Math.max(6,1-Math.floor(Math.log10(size||1)))));
+  }
+  const unit=10**-chartPriceDigits;
+  if(value>0&&value<unit/2)return '<$'+fmt(unit,chartPriceDigits);
+  return '$'+fmt(value,chartPriceDigits);
+}
+function chartPriceControl() {
+  return `<label class="field">Price decimals<select data-chart-price-decimals aria-label="Price decimals"><option value="auto" ${chartPriceDigits===null?'selected':''}>Automatic</option>${Array.from({length:9},(_,n)=>`<option value="${n}" ${chartPriceDigits===n?'selected':''}>${n}</option>`).join('')}</select></label>`;
+}
+function niceChartScale(maximum,count=4,{integer=false,minStep=0}={}) {
+  maximum=Number.isFinite(maximum)&&maximum>0?maximum:1;
+  const raw=maximum/count,power=10**Math.floor(Math.log10(raw));
+  let step=[1,2,5,10].map(n=>n*power).find(n=>n>=raw*(1-1e-12))||10*power;
+  step=Math.max(step,minStep,integer&&maximum>=1?1:0);
+  const intervals=Math.ceil(maximum/step-1e-12),digits=Math.min(12,Math.max(0,-Math.floor(Math.log10(step))));
+  const clean=value=>Number(value.toPrecision(14));
+  return {max:clean(intervals*step),step,digits,ticks:Array.from({length:intervals+1},(_,i)=>clean(i*step))};
+}
 const date = (v) =>
   v
     ? new Date(v * 1000).toLocaleString("en-US", {
@@ -1173,13 +1196,13 @@ function resourceScatter(points, metric='cost', order, plotWidth=340) {
   const eligible=points.filter(p=>RESOURCE_INTRINSIC.has(metric)||!p.reference);
   const valid=orderCandidates(eligible.filter(p=>p.score!=null&&Number.isFinite(p[metric])&&p[metric]>=0&&(metric!=='size'||p[metric]>0)),p=>p.model||p.label,undefined,order);
   if(!valid.length)return `<div class="overview-empty">${metric==='size'?'No model sizes recorded for this selection. Set the optional size in Participants.':'No complete measurements for this selection.'}</div>`;
-  const W=plotWidth,H=300,L=52,R=W-20,T=18,B=244,max=Math.max(...valid.map(p=>p[metric]))*1.1||1;
+  const W=plotWidth,H=300,L=52,R=W-20,T=18,B=244;
+  const scale=niceChartScale(Math.max(...valid.map(p=>p[metric]))*1.05,W<500?2:4,{integer:['tools','tests','replays','errors','compilations','lines'].includes(metric),minStep:metric==='cost'&&chartPriceDigits!==null?10**-chartPriceDigits:0}),max=scale.max;
   const x=v=>L+(R-L)*v/max,y=v=>B-(B-T)*v;
-  const tickCount=W<500?2:4;
-  const digits=metric==='cost'?Math.min(10,Math.max(2,1-Math.floor(Math.log10(max)))):2;
+  const digits=metric==='cost'&&chartPriceDigits!==null?chartPriceDigits:scale.digits;
   return `<div class="evolution-scroll" role="region" aria-label="Score and resource comparison" tabindex="0"><svg class="resource-scatter" data-plot-width="${plotWidth}" style="width:${W}px;min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Score versus ${e(labels[metric])}">
     ${[0,.25,.5,.75,1].map(v=>`<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="#dfe7e4"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${v*100}%</text>`).join('')}
-    ${Array.from({length:tickCount+1},(_,i)=>i/tickCount).map(v=>`<text x="${x(v*max)}" y="${B+20}" text-anchor="middle">${fmt(v*max,digits)}</text>`).join('')}
+    ${scale.ticks.map(v=>`<text x="${x(v)}" y="${B+20}" text-anchor="middle">${fmt(v,digits)}</text>`).join('')}
     <text x="${(L+R)/2}" y="${H-8}" text-anchor="middle">${e(labels[metric])}</text>
     ${valid.map((p,i)=>`<circle cx="${x(p[metric])}" cy="${y(p.score)}" r="6" fill="${p.color||seriesColor(i)}" stroke="white" stroke-width="1.5" tabindex="0" aria-label="${e(resourcePointLabel(p,metric))}" data-chart-model="${e(p.model||p.label)}" data-chart-label="${e(resourcePointLabel(p,metric))}"/>`).join('')}</svg></div>
     <div class="chart-legend">${valid.map((p,i)=>`<span tabindex="0" data-chart-model="${e(p.model||p.label)}" data-chart-label="${e(resourcePointLabel(p,metric))}"><i class="dot" style="background:${p.color||seriesColor(i)}"></i>${e(p.label)}</span>`).join('')}</div>
@@ -1191,7 +1214,7 @@ const RESOURCE_AMOUNT_LABELS={size:'Model size (B)',cost:'Cost (USD)',time:'Time
 // Measures of the model or of its AI rather than of preparation work: no per-strategy total, references included where measured.
 const RESOURCE_INTRINSIC=new Set(['size','ops','lines']);
 function resourceValue(value,metric) {
-  return metric==='cost'?money(value):fmt(value,2);
+  return metric==='cost'?chartMoney(value):fmt(value,2);
 }
 function resourceTotalLabel(point,metric) {
   const total=point.totals?.[metric];
@@ -1238,7 +1261,7 @@ function resourcePanel(points, context) {
   S.resourcePoints ||= {};S.resourcePoints[context]=points;
   if(context!=='overview'&&['errors','compilations'].includes(S.resourceMetric))S.resourceMetric='cost';
   const metric=S.resourceMetric||'cost';
-  return `<div class="resource-chart" ${context==='overview'?`data-comparison-export-context="${e(rankingOpponentLabel(overviewSettings()))}"`: ''} data-chart-key="resource:${e(context)}:${e(context==='workspace'?S.workspace:S.run)}"><div class="overview-section-head"><div><h3>${context==='overview'?e(resourceComparisonTitle()+' - '+competitionDisplayName()):'Performance vs resources'}</h3>${context==='overview'?`<p class="chart-subtitle">${e(rankingOpponentLabel(overviewSettings()))}</p>`:''}</div>${chartActions()}</div><div class="chart-toolbar"><label class="field">Display<select data-resource-view="${context}" aria-label="Resource chart display"><option value="bars" ${S.resourceView==='bars'?'selected':''}>Efficiency bars</option><option value="points" ${S.resourceView!=='bars'?'selected':''}>Score vs resource</option></select></label><label class="field">Compare by<select data-resource-axis="${context}">${[['size','Model size'],['cost','Preparation cost'],['time','Preparation time'],['tools','Tool calls'],['tests','Preparation fights'],['replays','Replay reads'],['ops','Engine operations / turn'],['lines','Lines of code'],...(context==='overview'?[['errors','Tool call errors'],['compilations','Compilation failures']]:[])].map(([id,name])=>`<option value="${id}" ${id===metric?'selected':''}>${name}</option>`).join('')}</select></label></div><div id="${context}-resource-chart">${renderResourceChart(context)}</div>${chartMethod("<p>Tool calls include failures. Preparation fights count both starting sides. Replay reads include pagination. Engine operations come from the fights of this selection; lines of code exclude blanks and comments. Tool errors and compilation failures count recorded preparation attempts, not combat events. Missing error measurements remain unknown.</p>","Resource measures")}</div>`;
+  return `<div class="resource-chart" ${context==='overview'?`data-comparison-export-context="${e(rankingOpponentLabel(overviewSettings()))}"`: ''} data-chart-key="resource:${e(context)}:${e(context==='workspace'?S.workspace:S.run)}"><div class="overview-section-head"><div><h3>${context==='overview'?e(resourceComparisonTitle()+' - '+competitionDisplayName()):'Performance vs resources'}</h3>${context==='overview'?`<p class="chart-subtitle">${e(rankingOpponentLabel(overviewSettings()))}</p>`:''}</div>${chartActions()}</div><div class="chart-toolbar"><label class="field">Display<select data-resource-view="${context}" aria-label="Resource chart display"><option value="bars" ${S.resourceView==='bars'?'selected':''}>Efficiency bars</option><option value="points" ${S.resourceView!=='bars'?'selected':''}>Score vs resource</option></select></label><label class="field">Compare by<select data-resource-axis="${context}">${[['size','Model size'],['cost','Preparation cost'],['time','Preparation time'],['tools','Tool calls'],['tests','Preparation fights'],['replays','Replay reads'],['ops','Engine operations / turn'],['lines','Lines of code'],...(context==='overview'?[['errors','Tool call errors'],['compilations','Compilation failures']]:[])].map(([id,name])=>`<option value="${id}" ${id===metric?'selected':''}>${name}</option>`).join('')}</select></label>${metric==='cost'?chartPriceControl():''}</div><div id="${context}-resource-chart">${renderResourceChart(context)}</div>${chartMethod("<p>Tool calls include failures. Preparation fights count both starting sides. Replay reads include pagination. Engine operations come from the fights of this selection; lines of code exclude blanks and comments. Tool errors and compilation failures count recorded preparation attempts, not combat events. Missing error measurements remain unknown.</p>","Resource measures")}</div>`;
 }
 function refreshResourcePanel(context) {
   clearChartHover();const chart=$('#'+context+'-resource-chart')?.closest('.resource-chart');
@@ -1256,7 +1279,7 @@ const GOAL_RESOURCES=[
 function goalResourceLabel(metric) {return GOAL_RESOURCES.find(([id])=>id===metric)||GOAL_RESOURCES[0];}
 function goalResourceValue(value,metric) {
   if(value==null)return 'Unknown';
-  if(metric==='cost')return money(value);
+  if(metric==='cost')return chartMoney(value);
   if(metric==='time')return value<60?`${fmt(value,1)} s`:value<3600?`${fmt(value/60,1)} min`:`${fmt(value/3600,2)} h`;
   return `${fmt(value)} ${metric==='tokens'?'tokens':metric==='tools'?'calls':metric==='tests'?'fights':'reads'}`;
 }
@@ -1305,7 +1328,7 @@ function costToBeatPanel(d) {
   const maximum=Math.max(0,...rows.map(row=>row.measure.value||0))||1;
   const status=row=>row.status==='reached'?`Reached in Round ${row.generation+1}`:row.status==='incomplete'?'Incomplete evaluations':'Not reached';
   const strategyLabel=row=>row.strategy?`Round ${(row.strategy.generation||0)+1} · ${text(row.strategy.condition||'initial')} · Rep. ${Number(row.strategy.replicate||0)+1}`:'No evaluated strategy';
-  return `<section class="overview-card cost-goal-chart" id="cost-to-beat" data-goal-metric="${metric}" data-comparison-export-context="${e(comparison)}"><div class="overview-section-head"><div><h2>${goalResourceLabel(metric)[2]} - ${e(competitionDisplayName())}</h2><p class="chart-subtitle">${e(comparison)}</p></div>${chartActions(!targets.length||!rows.length)}</div><div class="chart-toolbar cost-goal-controls"><label class="field">Measure<select data-cost-goal-metric aria-label="Resources to beat measure">${GOAL_RESOURCES.map(([id,label])=>`<option value="${id}" ${id===metric?'selected':''}>${label}</option>`).join('')}</select></label><label class="field">Score above<select data-cost-goal-threshold aria-label="Goal score threshold">${[.5,.6,.75,.9].map(value=>`<option value="${value}" ${threshold===value?'selected':''}>${fmt(value*100)}% against every opponent</option>`).join('')}</select></label><details class="matrix-visibility cost-goal-picker"><summary class="button">Opponents · ${targets.length} selected</summary><div><div class="actions">${btn('All references','cost-goal-references')}${btn('Clear','cost-goal-clear')}</div><div class="matrix-model-list">${choices.map(row=>`<label class="check"><input type="checkbox" name="cost-goal-target" value="${e(row.id)}" ${selected.has(row.id)?'checked':''}><span>${e(row.label)}</span></label>`).join('')}</div></div></details></div><p class="chart-note">Cumulative preparation resources through the first successful round. All repetitions and tracks included; time sums preparation durations.</p>${!targets.length?'<div class="overview-empty">Choose the opponents you want to beat.</div>':!rows.length?'<div class="overview-empty">No generated candidates for this selection. Selected opponents are excluded as candidates.</div>':`<div class="cost-goal-rows">${rows.map(row=>`<div class="cost-goal-row" data-goal-model="${e(row.model)}" data-goal-status="${row.status}" data-goal-through="${row.through+1}"><div class="cost-goal-identity"><strong>${overviewSwatch(overviewColor(row.model))}${e(participantName(row.model))}</strong><small>${status(row)}</small></div><div class="workspace-bar-track"><span style="width:${100*(row.measure.value??0)/maximum}%;background:${row.status==='reached'?overviewColor(row.model):'var(--border)'}"></span></div><div class="cost-goal-amount"><strong>${goalResourceValue(row.measure.value,metric)}${row.measure.value!=null&&row.measure.partial?' +':''}</strong><small>${row.measure.partial?'Partial total · ':''}Through Round ${row.through+1}${row.status==='reached'?'':' · spent so far'}</small></div><div class="cost-goal-evidence">${row.status==='reached'?`Lowest opponent score: ${pct(row.strategy.worstScore)} · `:''}${row.strategy?`<a href="#${query({view:'run',run:S.run,tab:'code',session:row.strategy.id})}">${e(strategyLabel(row))}</a>`:'No evaluated strategy'}</div></div>`).join('')}</div><details class="overview-details"><summary>Scores against each opponent</summary>${table(['Model','Strategy','Opponent','Score','Completed fights','Coverage'],rows.flatMap(row=>(row.strategy?.scores||[]).map(score=>`<tr><td>${e(participantName(row.model))}</td><td>${e(strategyLabel(row))}</td><td>${e(participantName(score.target))}</td><td>${pct(score.score)}</td><td>${fmt(score.completed)}</td><td>${score.complete?'Complete':'Incomplete / missing'}</td></tr>`)))}</details>`}${chartMethod('<p>The first observed strategy must exceed the threshold separately against every selected opponent. Scores use wins + half draws; both starting sides and the recorded seed schedule must be complete. For each strategy and opponent, tournament fights take priority; otherwise evaluation fights are used. Preparation, self-play and previous-round diagnostics are excluded. Target models are excluded as candidates.</p><p>The selected resource total includes every preparation by that candidate model through the end of the successful round, including failed, withdrawn and discarded attempts, all tracks and repetitions. Model/track/repetition filters choose eligible strategies; a Round filter limits how far to look. Earlier-round spend remains included. This is a round-level total, not the exact instant of the first win. Original resource measurements of reused preparations are included where recorded. Time is summed preparation duration, not elapsed campaign time. Recorded archived attempts contribute their measurements; missing history, unknown usage and unsettled charges remain partial. Engine compute and opponent preparation costs are not included. Observed success is not a guarantee of future wins.</p>','Goal & resource totals')}</section>`;
+  return `<section class="overview-card cost-goal-chart" id="cost-to-beat" data-goal-metric="${metric}" data-comparison-export-context="${e(comparison)}"><div class="overview-section-head"><div><h2>${goalResourceLabel(metric)[2]} - ${e(competitionDisplayName())}</h2><p class="chart-subtitle">${e(comparison)}</p></div>${chartActions(!targets.length||!rows.length)}</div><div class="chart-toolbar cost-goal-controls"><label class="field">Measure<select data-cost-goal-metric aria-label="Resources to beat measure">${GOAL_RESOURCES.map(([id,label])=>`<option value="${id}" ${id===metric?'selected':''}>${label}</option>`).join('')}</select></label><label class="field">Score above<select data-cost-goal-threshold aria-label="Goal score threshold">${[.5,.6,.75,.9].map(value=>`<option value="${value}" ${threshold===value?'selected':''}>${fmt(value*100)}% against every opponent</option>`).join('')}</select></label>${metric==='cost'?chartPriceControl():''}<details class="matrix-visibility cost-goal-picker"><summary class="button">Opponents · ${targets.length} selected</summary><div><div class="actions">${btn('All references','cost-goal-references')}${btn('Clear','cost-goal-clear')}</div><div class="matrix-model-list">${choices.map(row=>`<label class="check"><input type="checkbox" name="cost-goal-target" value="${e(row.id)}" ${selected.has(row.id)?'checked':''}><span>${e(row.label)}</span></label>`).join('')}</div></div></details></div><p class="chart-note">Cumulative preparation resources through the first successful round. All repetitions and tracks included; time sums preparation durations.</p>${!targets.length?'<div class="overview-empty">Choose the opponents you want to beat.</div>':!rows.length?'<div class="overview-empty">No generated candidates for this selection. Selected opponents are excluded as candidates.</div>':`<div class="cost-goal-rows">${rows.map(row=>`<div class="cost-goal-row" data-goal-model="${e(row.model)}" data-goal-status="${row.status}" data-goal-through="${row.through+1}"><div class="cost-goal-identity"><strong>${overviewSwatch(overviewColor(row.model))}${e(participantName(row.model))}</strong><small>${status(row)}</small></div><div class="workspace-bar-track"><span style="width:${100*(row.measure.value??0)/maximum}%;background:${row.status==='reached'?overviewColor(row.model):'var(--border)'}"></span></div><div class="cost-goal-amount"><strong>${goalResourceValue(row.measure.value,metric)}${row.measure.value!=null&&row.measure.partial?' +':''}</strong><small>${row.measure.partial?'Partial total · ':''}Through Round ${row.through+1}${row.status==='reached'?'':' · spent so far'}</small></div><div class="cost-goal-evidence">${row.status==='reached'?`Lowest opponent score: ${pct(row.strategy.worstScore)} · `:''}${row.strategy?`<a href="#${query({view:'run',run:S.run,tab:'code',session:row.strategy.id})}">${e(strategyLabel(row))}</a>`:'No evaluated strategy'}</div></div>`).join('')}</div><details class="overview-details"><summary>Scores against each opponent</summary>${table(['Model','Strategy','Opponent','Score','Completed fights','Coverage'],rows.flatMap(row=>(row.strategy?.scores||[]).map(score=>`<tr><td>${e(participantName(row.model))}</td><td>${e(strategyLabel(row))}</td><td>${e(participantName(score.target))}</td><td>${pct(score.score)}</td><td>${fmt(score.completed)}</td><td>${score.complete?'Complete':'Incomplete / missing'}</td></tr>`)))}</details>`}${chartMethod('<p>The first observed strategy must exceed the threshold separately against every selected opponent. Scores use wins + half draws; both starting sides and the recorded seed schedule must be complete. For each strategy and opponent, tournament fights take priority; otherwise evaluation fights are used. Preparation, self-play and previous-round diagnostics are excluded. Target models are excluded as candidates.</p><p>The selected resource total includes every preparation by that candidate model through the end of the successful round, including failed, withdrawn and discarded attempts, all tracks and repetitions. Model/track/repetition filters choose eligible strategies; a Round filter limits how far to look. Earlier-round spend remains included. This is a round-level total, not the exact instant of the first win. Original resource measurements of reused preparations are included where recorded. Time is summed preparation duration, not elapsed campaign time. Recorded archived attempts contribute their measurements; missing history, unknown usage and unsettled charges remain partial. Engine compute and opponent preparation costs are not included. Observed success is not a guarantee of future wins.</p>','Goal & resource totals')}</section>`;
 }
 function refreshCostToBeat() {
   clearChartHover();LiveDOM.replace($('#cost-to-beat'),costToBeatPanel(S.detail));
@@ -2836,12 +2859,12 @@ function modelUsageCharts(d,scope) {
   const usage=[...groups].map(([model,sessions])=>({model,...aggregateModelUsage(sessions)}));
   if(!usage.length)return '';
   return `<div class="overview-charts">${[
-    ['cost','Total estimated API cost',money],['tokens','Total tokens',value=>fmt(value)],
+    ['cost','Total estimated API cost',chartMoney],['tokens','Total tokens',value=>fmt(value)],
   ].map(([metric,title,format])=>{
     const rows=usage.map(row=>({...row[metric],model:row.model,label:participantName(row.model)}))
       .sort((a,b)=>(b.value??-1)-(a.value??-1)||a.label.localeCompare(b.label));
     const max=Math.max(0,...rows.map(row=>row.value??0))||1;
-    return `<section class="overview-card usage-chart" id="model-usage-${metric}" data-comparison-export-context="Selected preparations"><div class="overview-section-head"><div><h2>${title} - ${e(competitionDisplayName())}</h2><p class="chart-subtitle">Selected preparations</p></div>${chartActions()}</div><div class="workspace-bars">${rows.map(row=>{
+    return `<section class="overview-card usage-chart" id="model-usage-${metric}" data-comparison-export-context="Selected preparations"><div class="overview-section-head"><div><h2>${title} - ${e(competitionDisplayName())}</h2><p class="chart-subtitle">Selected preparations</p></div>${chartActions()}</div>${metric==='cost'?`<div class="chart-toolbar">${chartPriceControl()}</div>`:''}<div class="workspace-bars">${rows.map(row=>{
       const value=row.value==null?'Unknown':format(row.value);
       return `<div class="workspace-bar" data-chart-model="${e(row.model)}" tabindex="0"><div><strong>${e(row.label)}</strong></div><div class="workspace-bar-track"><span style="width:${100*(row.value??0)/max}%;background:${overviewColor(row.model)}"></span></div><strong>${value}${row.partial&&row.value!=null?'<small>Partial</small>':''}</strong></div>`;
     }).join('')}</div></section>`;
@@ -3200,15 +3223,16 @@ function complexityScatter(data,metric,plotWidth=340) {
   const measure=COMPLEXITY_MEASURES[metric],scores=new Map(data.models.map(row=>[row.model,row.score]));
   const rows=orderCandidates(data.complexity.filter(row=>Number.isFinite(scores.get(row.model))&&Number.isFinite(row[metric])&&row[metric]>=0),row=>row.model);
   if(!rows.length)return '<div class="overview-empty">No models with both a score and this complexity measure in the selection.</div>';
-  const W=plotWidth,H=330,L=70,R=W-24,T=38,B=270,maximum=Math.max(...rows.map(row=>row[metric]))*1.1||1;
+  const W=plotWidth,H=330,L=70,R=W-24,T=38,B=270;
+  const scale=niceChartScale(Math.max(...rows.map(row=>row[metric]))*1.05,4,{integer:['lines','functions','files'].includes(metric)}),maximum=scale.max;
   const x=score=>L+(R-L)*score,y=value=>B-(B-T)*value/maximum;
   const ticks=[0,.25,.5,.75,1];
   const tickLabel=value=>maximum<.0001?(value===0?'0':value.toExponential(1)):
-    maximum>=1000?compactCount(value):fmt(value,Math.max(0,1-Math.floor(Math.log10(maximum))));
+    maximum>=1000?compactCount(value):fmt(value,scale.digits);
   const label=row=>`${participantName(row.model)} · score ${pct(scores.get(row.model))} · ${measure.label}: ${measure.format(row[metric])}`;
   return `<div class="evolution-scroll" role="region" aria-label="Score and AI complexity comparison" tabindex="0"><svg class="resource-scatter complexity-scatter" data-plot-width="${W}" style="width:${W}px;min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="${e(measure.label)} versus score; score on the horizontal axis">
     <text x="${L}" y="18">${e(measure.label)}</text>
-    ${ticks.map(tick=>`<line x1="${L}" x2="${R}" y1="${y(tick*maximum)}" y2="${y(tick*maximum)}" stroke="var(--border)"/><text x="${L-10}" y="${y(tick*maximum)+4}" text-anchor="end">${e(tickLabel(tick*maximum))}</text>`).join('')}
+    ${scale.ticks.map(tick=>`<line x1="${L}" x2="${R}" y1="${y(tick)}" y2="${y(tick)}" stroke="var(--border)"/><text x="${L-10}" y="${y(tick)+4}" text-anchor="end">${e(tickLabel(tick))}</text>`).join('')}
     ${ticks.map(tick=>`<text x="${x(tick)}" y="${B+22}" text-anchor="middle">${pct(tick)}</text>`).join('')}
     <text x="${(L+R)/2}" y="${H-10}" text-anchor="middle">Match score (%)</text>
     ${rows.map(row=>`<circle cx="${x(scores.get(row.model))}" cy="${y(row[metric])}" r="6" fill="${overviewColor(row.model)}" stroke="white" stroke-width="1.5" tabindex="0" aria-label="${e(label(row))}" data-chart-model="${e(row.model)}" data-chart-label="${e(label(row))}"/>`).join('')}</svg></div>
@@ -6067,6 +6091,14 @@ document.addEventListener("submit", async (event) => {
 document.addEventListener("change", async (event) => {
   const n = event.target;
   try {
+    if(n.matches('[data-chart-price-decimals]')) {
+      chartPriceDigits=/^[0-8]$/.test(n.value)?Number(n.value):null;
+      if(chartPriceDigits===null)localStorage.removeItem('arena-chart-price-decimals');else localStorage.setItem('arena-chart-price-decimals',String(chartPriceDigits));
+      if(S.view==='run'&&S.detail){LiveDOM.update($('#run-content'),summary(S.detail,S.statistics));syncOverviewControls();}
+      else if(S.view==='workspaces'&&S.workspaceSummary)LiveDOM.update($('#workspace-performance'),workspacePerformance(S.workspaceSummary.groups[S.workspaceGroup||0]));
+      for(const select of $$('[data-chart-price-decimals]'))select.value=chartPriceDigits===null?'auto':String(chartPriceDigits);
+      return;
+    }
     if(n.matches('[data-chart-explorer-select]')) {selectChartExplorer(n.dataset.chartExplorerSelect,n.value);return;}
     if(n.name==='cost-goal-target') {
       const selected=new Set(costToBeatTargets(S.detail));if(n.checked)selected.add(n.value);else selected.delete(n.value);

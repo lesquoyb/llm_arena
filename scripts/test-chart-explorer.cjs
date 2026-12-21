@@ -21,6 +21,22 @@ async function main(){
     const choices=await analysis.locator('option').evaluateAll(nodes=>nodes.map(node=>node.value));
     assert.deepEqual(choices,['goal','resources','total-cost','total-tokens','variability','complexity','lineages','length','errors']);
     assert.equal(await explorer.locator(':scope > [data-chart-pane]:visible').count(),1);
+    const scales=await page.evaluate(()=>[niceChartScale(15,4,{integer:true}),niceChartScale(3.2,4,{integer:true}),niceChartScale(.037)]);
+    assert.deepEqual(scales.map(scale=>scale.ticks),[[0,5,10,15],[0,1,2,3,4],[0,.01,.02,.03,.04]],'Axes use natural steps without rounding tick positions');
+    await analysis.selectOption('resources');
+    await page.getByLabel('Resource chart display',{exact:true}).selectOption('bars');
+    const price=page.locator('.resource-chart').getByLabel('Price decimals',{exact:true});
+    await price.selectOption('1');
+    assert((await page.locator('.resource-chart .resource-amount').allTextContents()).some(text=>text.includes('$0.4')));
+    assert(Math.abs(await page.evaluate(()=>overviewResourcePoints(S.detail,overviewData(S.detail)).find(row=>row.model==='a').cost)-.44)<1e-12,'Precision never changes the resource data');
+    assert.equal(await page.locator('#cost-to-beat').getByLabel('Price decimals',{exact:true}).inputValue(),'1');
+    await price.selectOption('0');
+    const rounded=await page.evaluate(()=>[chartMoney(.000004),chartMoney(0),chartMoney(null)]);
+    assert.deepEqual(rounded,['<$1','$0','Unknown'],'Rounded tiny positive prices remain distinct from true zero');
+    const priceExport=await page.locator('.resource-chart').evaluate(node=>prepareChartImage(node,'Prices',[],chartExportCaption(node)).svg);
+    assert(priceExport.includes('&lt;$1')&&!priceExport.includes('data-chart-price-decimals'),'PNG uses the chosen precision without the settings control');
+    await price.selectOption('auto');
+    await page.getByLabel('Resource chart display',{exact:true}).selectOption('points');
     const ranking=await page.locator('#results-ranking .overview-ranking').innerText();
     for(const choice of choices){
       await analysis.selectOption(choice);

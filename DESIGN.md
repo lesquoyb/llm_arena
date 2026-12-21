@@ -66,6 +66,12 @@ left. Omit a shared round from these labels, retaining rounds when they differ.
   together, use labelled native fields and align model/opponent pickers with them.
   Long methodology belongs below the plot in a disclosure. Disable PNG without
   chart data; exclude all navigation and parameter toolbars from exports.
+- Numeric axes use shared rounded steps (1, 2, 5 and powers of ten), preferring
+  whole-number ticks for counts. Keep score percentages on their fixed scale.
+  Price charts share a browser-level Price decimals setting (Automatic or 0–8),
+  applied to labels and PNGs only. Keep real amounts for geometry, ranks and
+  ratios; mark positive values below the selected precision with a less-than
+  bound instead of presenting them as free. Preserve unknown measurements.
 - The resource goal selects one or several opponents and
   require a score above the threshold against each separately. Show cumulative
   per-model preparation resources through the first observed successful round, including all

@@ -228,7 +228,7 @@ async function main() {
       width:Number(svg.dataset.plotWidth),
       points:[...svg.querySelectorAll('circle')].map(dot=>({model:dot.dataset.chartModel,x:Number(dot.getAttribute('cx')),y:Number(dot.getAttribute('cy'))})),
     }));
-    const maximum=Math.max(...expected.map(row=>row.value))*1.1||1;
+    const maximum=await page.evaluate(values=>niceChartScale(Math.max(...values)*1.05).max,expected.map(row=>row.value));
     for(const point of positions.points){
       const row=expected.find(row=>row.model===point.model);
       assert(Math.abs(point.x-(70+(positions.width-94)*row.score))<.01,'Score must determine X');

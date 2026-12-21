@@ -54,8 +54,8 @@ function shareOf(total,key) {return total.fights?(total.byClass[key]?.fights||0)
 function lengthHistogram(total,value,classes) {
   const W=chartPlotWidth($('#fight-lengths'),480),H=260,L=52,R=20,T=14,B=212,bins=value.bins,width=(W-L-R)/bins;
   const stacks=Array.from({length:bins},(_,index)=>classes.reduce((n,key)=>n+total.counts[key][index],0));
-  const max=Math.max(1,...stacks),y=v=>B-(B-T)*v/max;
-  const ticks=[...new Set([0,.25,.5,.75,1].map(v=>Math.round(v*max)))];
+  const scale=niceChartScale(Math.max(1,...stacks),4,{integer:true}),max=scale.max,y=v=>B-(B-T)*v/max;
+  const ticks=scale.ticks;
   let bars='';
   for(let index=0;index<bins;index++) {
     let base=0;
@@ -68,8 +68,8 @@ function lengthHistogram(total,value,classes) {
       base+=count;
     }
   }
-  const xTicks=[0,.25,.5,.75,1].map(v=>Math.round(v*(bins-1)));
-  return `<div class="evolution-scroll"><svg class="length-histogram" data-plot-width="${W}" style="width:${W}px;min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Distribution of fight lengths in turns">${ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#e0e7e4"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join('')}${bars}${xTicks.map(index=>`<text x="${L+(index+.5)*width}" y="${B+18}" text-anchor="middle">${fmt(index*value.bin_width)}</text>`).join('')}<text x="${(L+W-R)/2}" y="${H-4}" text-anchor="middle">Turns</text></svg></div>`;
+  const xTicks=niceChartScale((bins-1)*value.bin_width,4,{integer:true}).ticks.filter(tick=>tick<bins*value.bin_width);
+  return `<div class="evolution-scroll"><svg class="length-histogram" data-plot-width="${W}" style="width:${W}px;min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="Distribution of fight lengths in turns">${ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#e0e7e4"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join('')}${bars}${xTicks.map(index=>`<text x="${L+(index/value.bin_width+.5)*width}" y="${B+18}" text-anchor="middle">${fmt(index)}</text>`).join('')}<text x="${(L+W-R)/2}" y="${H-4}" text-anchor="middle">Turns</text></svg></div>`;
 }
 function lengthRow(label,total,value,classes,model,color) {
   const bins=value.bins,stacks=Array.from({length:bins},(_,index)=>classes.reduce((n,key)=>n+total.counts[key][index],0));

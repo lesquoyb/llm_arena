@@ -340,6 +340,14 @@ Each chart places its labelled parameters in one toolbar below its title/context
 fullscreen and PNG actions stay in the header. Progression keeps Comparison and
 Display together. Model/opponent pickers use the same toolbar. Methodology folds
 below the chart. Empty charts disable PNG, and exported images omit toolbars.
+Numeric resource, complexity, dispersion and fight-count axes use rounded steps
+such as 1, 2, 5, 10, 20 or 50, with whole numbers for counts where suitable.
+Price charts add **Price decimals**: **Automatic** or a maximum of **0–8** decimal
+places. This browser remembers the shared choice across cost goals, performance
+plots, total API costs, cost dispersion and workspace charts, including PNGs.
+Rounding affects displayed values, not calculations or ordering. A tiny positive
+cost that would round to zero shows a bound such as **<$0.01**; a true zero stays
+**$0**, and unknown costs stay unknown.
 Detailed metrics, conversations, accounting and methodology expand on demand. Numeric
 columns in detail tables can be sorted. Small matrices fit the available width;
 large matrices scroll within their own container. Full model names are available
