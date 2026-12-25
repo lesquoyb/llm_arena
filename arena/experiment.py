@@ -212,13 +212,14 @@ def validate_config(value: dict) -> dict:
     if not isinstance(references, list):
         raise ArenaError('Choose evaluation reference strategies')
     from .reference_evaluation import reference_model
+    from .reference_strategies import for_scenario
     from .saved_strategy import validate as validate_saved
     reference_ids=set()
     for model in references:
         if (not isinstance(model, dict) or not reference_model(model) or not isinstance(model.get('id'),str)
                 or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}',model['id'])):
             raise ArenaError('Choose saved evaluation reference strategies')
-        validate_saved(model)
+        validate_saved(for_scenario(model,value['scenario']),value['scenario'])
         if model['id'] in reference_ids:raise ArenaError('Evaluation references must be distinct')
         reference_ids.add(model['id'])
     from .preparation_reuse import model_ids

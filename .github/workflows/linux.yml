@@ -28,6 +28,7 @@ jobs:
           npm install --prefix .arena/browser-tests --no-package-lock --no-save playwright@1.62.1
           node .arena/browser-tests/node_modules/playwright/cli.js install --with-deps chromium
           node scripts/test-group-comparison.cjs
+          node scripts/test-saved-references.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

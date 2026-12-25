@@ -366,6 +366,9 @@ body[data-view=editor] main { padding-bottom:140px; }
 @media(max-width:780px) { .page-head .actions { justify-content:flex-start; } .collection-toolbar > .field { flex:1 1 100%; } .collection-toolbar > .field select { flex:1; min-width:0; } }
 .collection-toolbar > .field { flex-direction:row; }
 .profile-card-footer > .profile-status { flex-basis: 100%; }
+.reference-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.reference-choice > span { min-width: 0; overflow-wrap: anywhere; }
+.reference-choice .button { flex: none; }
 .profile-card-footer .button { flex: 0 1 auto; padding-inline: 10px; min-width: 0; }
 
 .run-participant-list { max-height: min(48vh, 420px); overflow-y: auto; display: grid; gap: 12px; padding: 8px 4px; }

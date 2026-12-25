@@ -1028,7 +1028,7 @@ function participantProfiles(term='') {
   return S.boot.participants.filter(({spec:m})=>{
     const groups=participantGroups(m.id);
     return (!selected || (selected==='ungrouped' ? !groups.length : groups.some(g=>g.id===selected))) &&
-      `${m.id} ${participantName(m.id)} ${m.provider} ${m.model||m.profile} ${groups.map(g=>g.name).join(' ')}`.toLowerCase().includes(term.toLowerCase());
+      `${m.id} ${participantName(m.id)} ${m.provider} ${m.model||m.profile} ${m.strategy?.origin?.reference?'reference strategy':''} ${groups.map(g=>g.name).join(' ')}`.toLowerCase().includes(term.toLowerCase());
   });
 }
 function refreshParticipantCards() {
@@ -1056,13 +1056,23 @@ function competitionGroupPicker() {
   return `<div class="competition-group-picker">${selectField('Add participants from group','participant_group',[['','Choose a group'],...groups.map(g=>[g.id,`${g.name} (${g.members.length})`])],'')}${btn('Add group','add-competition-group',groups.length?'':'disabled')}${btn('Clear selection','clear-competition-participants')}</div><p id="group-selection-status" class="muted" aria-live="polite"></p>`;
 }
 
+// A strategy taken from a competition, as opposed to a built-in reference script.
+function savedStrategy(model) {return model.profile==='saved-strategy'&&!!(model.strategy?.origin?.run||!model.strategy?.origin?.reference);}
+function referenceButton(model) {
+  const enabled=!!model.strategy.origin?.reference;
+  return btn(enabled?'Stop using as reference':'Use as reference','use-as-reference',`type="button" data-id="${e(model.id)}" data-enabled="${enabled?'':'yes'}"`);
+}
+function savedStrategySource(model) {
+  const run=model.strategy?.origin?.run;
+  return run?`Saved from ${S.boot.runs.find(row=>row.id===run)?.name||run}`:'Saved strategy';
+}
 function participantCards(term = "") {
   const profiles = participantProfiles(term);
   return profiles.length ? profiles.map(({spec:m,key_configured,key_optional}) => `<article class="profile-card">
-    <div class="profile-identity"><div class="profile-card-top"><span class="provider-mark provider-${e(m.provider)}" aria-hidden="true">${e((PROVIDER_NAMES[m.provider] || m.provider)[0])}</span>${badge(m.profile === "saved-strategy" ? "Saved strategy" : PROVIDER_NAMES[m.provider] || m.provider)}</div>
+    <div class="profile-identity"><div class="profile-card-top"><span class="provider-mark provider-${e(m.provider)}" aria-hidden="true">${e((PROVIDER_NAMES[m.provider] || m.provider)[0])}</span>${badge(m.profile === "saved-strategy" ? (m.strategy.origin?.reference ? "Reference strategy" : "Saved strategy") : PROVIDER_NAMES[m.provider] || m.provider)}</div>
     <h2><button class="card-title" data-action="edit-participant" data-id="${e(m.id)}">${e(participantName(m.id))}</button></h2><p class="profile-model">${savedParticipantName(m.id)?`${e(m.id)} · `:''}${e(m.model || m.profile)}</p><div class="participant-group-tags">${participantGroups(m.id).map(g=>badge(g.name)).join("")}</div></div>
     <dl class="profile-facts">${m.model_size_billion ? `<div><dt>Model size</dt><dd>${fmt(m.model_size_billion,3)}B parameters</dd></div>` : ""}<div><dt>Reasoning</dt><dd>${m.provider === "mock" ? "Scripted" : e(reasoningLabel(m.parameters))}</dd></div>${SUBSCRIPTION_PROVIDERS.includes(m.provider) ? `<div><dt>CLI tools</dt><dd>${m.parameters?.cli_tools === true ? "Allowed" : "Arena tools only"}</dd></div>` : ""}<div><dt>Input / output · $ / 1M</dt><dd>${SUBSCRIPTION_PROVIDERS.includes(m.provider) ? "Subscription quota" : m.pricing ? `${e(m.pricing.input_per_million)} / ${e(m.pricing.output_per_million)}` : "No API cost"}</dd></div></dl>
-    <div class="profile-card-footer"><div class="profile-status">${m.provider === "mock" ? badge("Ready", "green") : SUBSCRIPTION_PROVIDERS.includes(m.provider) ? badge(key_configured ? "Account connected" : "Sign in required", key_configured ? "green" : "orange") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}</div>${m.provider!=="mock"?btn(SUBSCRIPTION_PROVIDERS.includes(m.provider)?"Test subscription":"Test API","test-model",`data-id="${e(m.id)}"`):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}<button class="icon-button" data-action="delete-participant" data-id="${e(m.id)}" title="Remove profile" aria-label="Remove ${e(m.id)}">×</button></div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
+    <div class="profile-card-footer"><div class="profile-status">${m.provider === "mock" ? badge("Ready", "green") : SUBSCRIPTION_PROVIDERS.includes(m.provider) ? badge(key_configured ? "Account connected" : "Sign in required", key_configured ? "green" : "orange") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}</div>${m.provider!=="mock"?btn(SUBSCRIPTION_PROVIDERS.includes(m.provider)?"Test subscription":"Test API","test-model",`data-id="${e(m.id)}"`):""}${savedStrategy(m)&&!m.strategy.origin?.reference?referenceButton(m):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}<button class="icon-button" data-action="delete-participant" data-id="${e(m.id)}" title="Remove profile" aria-label="Remove ${e(m.id)}">×</button></div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
 }
 const defaultKeyBinding = provider => ({
   openai: "ARENA_OPENAI_KEY", anthropic: "ARENA_ANTHROPIC_KEY",
@@ -1081,7 +1091,7 @@ function providersDialog(identifier=null) {
   openDialog('Saved providers','Reuse a connection across model participants.',`
     <div class="actions">${saved.map(row=>`<button type="button" class="button" data-action="edit-provider" data-id="${e(row.spec.id)}">${e(row.spec.id)} · ${row.key_configured?'Key configured':row.key_optional?'Local':'Key needed'}</button>`).join('')}${btn('New provider','new-provider')}</div>
     <form data-form="provider"><div class="form-grid">
-    ${field('Provider name','id',spec.id||'','text','',`required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}" ${identifier?'readonly':''}`)}
+    ${field('Provider name','id',spec.id||'','text','',`required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}" ${identifier?'readonly':''}`)}
     ${selectField('Protocol','provider',[['openai-compatible','OpenAI-compatible (Groq, Ollama, etc.)'],['openai','OpenAI'],['anthropic','Anthropic'],['gemini','Google Gemini']],spec.provider||'openai-compatible')}
     ${field('Full API endpoint','endpoint',spec.endpoint||'','url','For compatible APIs, include /v1/chat/completions. Leave blank for the default OpenAI, Anthropic or Gemini endpoint.')}
     <p data-official-openai class="muted" hidden>Uses the official OpenAI API. No endpoint required.</p>
@@ -1494,7 +1504,7 @@ function participantDialog(identifier = null, provider = null, connection = null
     openDialog(participantName(m.id),`Saved strategy · ${m.id}`,`<form data-form="participant-name" data-id="${e(m.id)}">
       ${field("Display name","display_name",savedParticipantName(m.id),"text","Optional label for charts. Leave blank to use the participant ID.",'maxlength="80"')}
       <div class="form-footer"><button type="submit" class="button primary">Save name</button></div></form>
-      <p>${origin.reference && !origin.run ? "Fixed reference code. Adapts to the selected scenario and roster when added; unchanged during the competition. No model calls." : "Frozen code and team. No model calls; unchanged in every round. Use its original scenario."}</p><p>Source: ${e(origin.reference || origin.run)}${origin.session ? ' · '+e(origin.session) : ''}</p><p>${Object.keys(m.strategy.files).length} files</p>${origin.run ? `<a class="button" href="#${query({view:'run',run:origin.run,tab:'code',session:origin.session})}" data-action="saved-source" data-run="${e(origin.run)}" data-session="${e(origin.session)}">Inspect source</a>` : `<pre>${e(m.strategy.files['main.leek'])}</pre>`}`);
+      <p>${origin.reference && !origin.run ? "Fixed reference code. Adapts to the selected scenario and roster when added; unchanged during the competition. No model calls." : "Frozen code and team. No model calls; unchanged in every round. Use its original scenario."}</p>${savedStrategy(m)?`<p>${origin.reference?'Reference strategy: benchmarks with the same game rules can fight it outside the standings.':'Use it as a reference strategy to measure benchmarks with the same game rules against it, outside the standings.'}</p><div class="actions">${referenceButton(m)}</div>`:''}<p>Source: ${e(origin.run || origin.reference)}${origin.session ? ' · '+e(origin.session) : ''}</p><p>${Object.keys(m.strategy.files).length} files</p>${origin.run ? `<a class="button" href="#${query({view:'run',run:origin.run,tab:'code',session:origin.session})}" data-action="saved-source" data-run="${e(origin.run)}" data-session="${e(origin.session)}">Inspect source</a>` : `<pre>${e(m.strategy.files['main.leek'])}</pre>`}`);
     return;
   }
   S.editParticipant = identifier;
@@ -1503,7 +1513,7 @@ function participantDialog(identifier = null, provider = null, connection = null
   openDialog(
     identifier ? "Edit participant" : "New participant",
     "",
-    `<form data-form="participant">${!identifier && (S.boot.providers||[]).length ? selectField('Saved provider','saved_provider',[['','Custom connection'],...S.boot.providers.map(row=>[row.spec.id,row.spec.id])],connection?.id||'') : ''}<section class="form-section"><h3>Profile</h3><div class="form-grid">${field("Participant ID", "id", (connection ? "" : m.id) || "", "text", "Letters, digits and hyphens; up to 40 characters.", `required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}" ${identifier ? "readonly" : ""}`)}${field("Display name", "display_name", savedParticipantName(identifier), "text", "Optional label for charts. Leave blank to use the participant ID.", 'maxlength="80"')}${selectField(
+    `<form data-form="participant">${!identifier && (S.boot.providers||[]).length ? selectField('Saved provider','saved_provider',[['','Custom connection'],...S.boot.providers.map(row=>[row.spec.id,row.spec.id])],connection?.id||'') : ''}<section class="form-section"><h3>Profile</h3><div class="form-grid">${field("Participant ID", "id", (connection ? "" : m.id) || "", "text", "Letters, digits and hyphens; up to 40 characters.", `required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}" ${identifier ? "readonly" : ""}`)}${field("Display name", "display_name", savedParticipantName(identifier), "text", "Optional label for charts. Leave blank to use the participant ID.", 'maxlength="80"')}${selectField(
       "Provider",
       "provider",
       [
@@ -2112,8 +2122,8 @@ function competitionReferenceFields(config) {
   for(const {spec} of S.boot.participants)if(spec.strategy?.origin?.reference&&!candidates.has(spec.id))candidates.set(spec.id,spec);
   return `<details class="form-section" ${references.size?'open':''}><summary>Automatic reference evaluation${references.size?` (${references.size})`:''}</summary>
     <p class="muted">Selected references play as submissions become available in each round. These fights can be shown in results and are separate from official standings and model feedback.</p>
-    ${[...candidates].map(([id])=>`<label class="check"><input type="checkbox" name="evaluation_reference" value="${e(id)}"
-      ${references.has(id)?'checked':''}>${e(participantName(id))}</label>`).join('')||'<p>Add a saved reference under Participants → Add reference strategy.</p>'}</details>`;
+    ${[...candidates].map(([id,model])=>`<label class="check"><input type="checkbox" name="evaluation_reference" value="${e(id)}"
+      ${references.has(id)?'checked':''}><span>${e(participantName(id))}${savedStrategy(model)?`<small class="muted"> · ${e(savedStrategySource(model))}, needs the same game rules</small>`:''}</span></label>`).join('')||'<p>Add one under Participants → Add reference strategy.</p>'}</details>`;
 }
 function reusableCompetitionModels(detail) {
   const config=detail.metadata.config;
@@ -2204,6 +2214,64 @@ function benchmarkLimitFields(c) {
 function benchmarkSourceFields(c) {
   return `${c.scenario.source ? raw(c.scenario.source, "Public source and frozen snapshot") : ""}<details><summary>Refresh or replace the saved Dream team</summary>${btn("Refetch current top farmer", "preset-dream-refresh")}<p class="muted">Only this button reads the current farmer ranking and fetches four leeks of its first player. The saved preset is reused until an explicit refresh; existing competitions keep their frozen roster.</p><p class="muted">Use scripts/import_dream_team.py on a machine with access to leekwars.com, then paste its snapshot JSON here.</p><textarea id="dream-snapshot" class="mono" aria-label="Public team snapshot JSON" rows="4"></textarea>${btn("Import snapshot", "preset-dream-json")}</details>${competitionReferenceFields(c)}<details class="benchmark-import"><summary>Import a JSON configuration</summary><textarea id="import-config" class="mono" rows="6" aria-label="JSON configuration" placeholder="Paste an experiment manifest"></textarea>${btn('Apply configuration','import-config')}</details>`;
 }
+function scenarioFields(form, source) {
+  const f = new FormData(form), n = (k) => Number(f.get(k));
+  let scenario = structuredClone(source);
+  scenario.team_size = n("team_size");
+  scenario.max_turns = n("max_turns");
+  const stall = String(f.get("stall_turns") || "").trim();
+  if (stall) scenario.stall_turns = Number(stall); else delete scenario.stall_turns;
+  const participantTeams = f.get("team_mode") === "participant";
+  if (participantTeams) {
+    // Reference opponents are separate from each LLM's independently chosen build.
+    scenario = structuredClone(S.boot.participant_scenario);
+    scenario.max_turns = n("max_turns");
+    if (stall) scenario.stall_turns = Number(stall);
+    scenario.team_selection = {
+      mode: "participant",
+      require_capital: true,
+      independent_builds: true,
+      max_weapons: 4,
+      max_chips: 50,
+    };
+  } else {
+    delete scenario.team_selection;
+    if (scenario.preset === "llm-team") scenario.preset = "custom";
+  }
+  if (!participantTeams) {
+    scenario.stats_mode = f.has("realistic_stats")
+      ? "realistic-v1"
+      : "free";
+    scenario.member_stats = readStatBuilds(form);
+    scenario.entity.level = scenario.member_stats[0].level;
+    Object.assign(
+      scenario.entity,
+      scenario.stats_mode === "realistic-v1"
+        ? withComponents(
+            statsForCapital(
+              scenario.member_stats[0].level,
+              scenario.member_stats[0].capital,
+            ),
+            scenario.member_stats[0].components,
+          )
+        : scenario.member_stats[0].stats,
+    );
+    scenario.entity.weapons = scenario.member_stats[0].weapons;
+    scenario.entity.chips = scenario.member_stats[0].chips;
+  }
+  if (String(f.get("map")).trim()) scenario.map = JSON.parse(f.get("map"));
+  else delete scenario.map;
+  return scenario;
+}
+// The form spells out every rule. Rules left as they were keep the exact saved version: saved strategies are tied to it.
+function editedScenario(form) {
+  const scenario=scenarioFields(form,(S.editConfig||S.boot.default_config).scenario);
+  if(!S.savedScenario)return scenario;
+  const untouched=document.createElement('form');
+  untouched.innerHTML=benchmarkRuleFields({...S.editConfig,scenario:S.savedScenario});
+  const sorted=value=>JSON.stringify(value,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a<b?-1:1)):item);
+  return sorted(scenarioFields(untouched,S.savedScenario))===sorted(scenario)?structuredClone(S.savedScenario):scenario;
+}
 function readCompetition(form) {
   const f = new FormData(form),
     n = (k) => Number(f.get(k)),
@@ -2245,50 +2313,7 @@ function readCompetition(form) {
   base.seeds = array("seeds");
   base.final_seeds = base.generations !== 1 ? array("final_seeds") : [];
   base.include_mirrors = f.has("include_mirrors");
-  base.scenario.team_size = n("team_size");
-  base.scenario.max_turns = n("max_turns");
-  const stall = String(f.get("stall_turns") || "").trim();
-  if (stall) base.scenario.stall_turns = Number(stall); else delete base.scenario.stall_turns;
-  const participantTeams = f.get("team_mode") === "participant";
-  if (participantTeams) {
-    // Reference opponents are separate from each LLM's independently chosen build.
-    base.scenario = structuredClone(S.boot.participant_scenario);
-    base.scenario.max_turns = n("max_turns");
-    if (stall) base.scenario.stall_turns = Number(stall);
-    base.scenario.team_selection = {
-      mode: "participant",
-      require_capital: true,
-      independent_builds: true,
-      max_weapons: 4,
-      max_chips: 50,
-    };
-  } else {
-    delete base.scenario.team_selection;
-    if (base.scenario.preset === "llm-team") base.scenario.preset = "custom";
-  }
-  if (!participantTeams) {
-    base.scenario.stats_mode = f.has("realistic_stats")
-      ? "realistic-v1"
-      : "free";
-    base.scenario.member_stats = readStatBuilds(form);
-    base.scenario.entity.level = base.scenario.member_stats[0].level;
-    Object.assign(
-      base.scenario.entity,
-      base.scenario.stats_mode === "realistic-v1"
-        ? withComponents(
-            statsForCapital(
-              base.scenario.member_stats[0].level,
-              base.scenario.member_stats[0].capital,
-            ),
-            base.scenario.member_stats[0].components,
-          )
-        : base.scenario.member_stats[0].stats,
-    );
-    base.scenario.entity.weapons = base.scenario.member_stats[0].weapons;
-    base.scenario.entity.chips = base.scenario.member_stats[0].chips;
-  }
-  if (String(f.get("map")).trim()) base.scenario.map = JSON.parse(f.get("map"));
-  else delete base.scenario.map;
+  base.scenario = editedScenario(form);
   base.budget_per_session = {};
   for (const key of [
     "max_calls",
@@ -2396,9 +2421,13 @@ function referenceEvaluationDialog() {
   const profiles = S.boot.participants.map(row=>row.spec).filter(model=>model.strategy?.origin?.reference);
   const rounds = [...new Set(detail.sessions.filter(session=>!session.withdrawn&&session.submission&&session.validity!=='invalid')
     .map(session=>session.generation||0))].sort((a,b)=>a-b);
-  const checks = (name, rows, checked) => rows.map(([value,label])=>`<label class="check"><input type="checkbox" name="${name}" value="${e(value)}" ${checked.includes(value)?'checked':''}>${e(label)}</label>`).join('');
+  // References already used here stay available after they leave the saved profiles.
+  const used = (policy.opponents||[]).filter(row=>!profiles.some(model=>model.id===row.label));
+  const problem = model => savedStrategy(model)&&model.strategy.scenario_sha256!==policy.scenario_sha256?'Made for other game rules or another team':'';
+  const checks = (name, rows, checked) => rows.map(([value,label,note,disabled])=>`<label class="check"><input type="checkbox" name="${name}" value="${e(value)}" ${checked.includes(value)&&!disabled?'checked':''} ${disabled?'disabled':''}><span>${e(label)}${note?`<small class="muted"> · ${e(note)}</small>`:''}</span></label>`).join('');
   const official = checks('excluded',(policy.official||[]).map(id=>[id,participantName(id)]),policy.excluded||[]);
-  const opponents = checks('reference',profiles.map(model=>[model.id,participantName(model.id)]),policy.selected||[]);
+  const opponents = checks('reference',[...profiles.map(model=>[model.id,participantName(model.id),problem(model)||(savedStrategy(model)?savedStrategySource(model):''),!!problem(model)]),
+    ...used.map(row=>[row.label,participantName(row.label),'No longer in your reference strategies'])],policy.selected||[]);
   const chosenRounds = checks('round',rounds.map(round=>[round,`Round ${round+1}`]),policy.rounds||rounds);
   if (activeJobs().some(job=>job.run===S.run)) {
     openDialog('Reference strategies',detail.metadata.config.name,'<p>Stop the competition or wait for it to finish before changing reference settings.</p>'+btn('Close','close-dialog'));
@@ -2411,7 +2440,7 @@ function referenceEvaluationDialog() {
     <label class="check"><input type="checkbox" name="automatic" ${policy.automatic?'checked':''}>Automatically evaluate new submissions</label>
     <fieldset><legend>Rounds for manual evaluation</legend>${chosenRounds||'<p>No submitted model strategies yet.</p>'}</fieldset>
     <div class="form-footer">${btn('Cancel','close-dialog')}<button type="submit" class="button">Save settings</button>
-    <button type="submit" name="evaluate" value="yes" class="button primary" ${!profiles.length||!rounds.length?'disabled':''}>Save & run evaluation</button></div></form>`);
+    <button type="submit" name="evaluate" value="yes" class="button primary" ${!(profiles.some(model=>!problem(model))||used.length)||!rounds.length?'disabled':''}>Save & run evaluation</button></div></form>`);
 }
 function resumeRecoveryMarkup(detail) {
   const failed=detail.sessions.filter(s=>!s.withdrawn && !s.planned_frozen && ["provider_unavailable","generation_failed","no_submission"].includes(s.status));
@@ -3517,7 +3546,9 @@ function overviewColor(model) {
     const colors=new Map(names.filter(name=>!references.has(name)).map((name,i)=>[
       name,configuredChartColor(name,specs.get(name)||catalog.get(name),S.run)||seriesColor(i),
     ]));
-    for(const [id,level] of references)colors.set(id,configuredChartColor(id,null,S.run)||REFERENCE_COLORS.get(level)||REFERENCE_COLORS.get('turret'));
+    // The green ladder is for built-in references; each saved strategy gets its own color after the models.
+    let next=colors.size;
+    for(const [id,level] of references)colors.set(id,configuredChartColor(id,null,S.run)||REFERENCE_COLORS.get(level)||(level==='saved'?seriesColor(next++):REFERENCE_COLORS.get('turret')));
     overviewPalette={matches:S.overviewMatches,detail:S.detail,settings,providers,colors,references};
   }
   return overviewPalette.colors.get(model)||seriesColor(0);
@@ -5382,6 +5413,14 @@ document.addEventListener("click", async (event) => {
         if(resultElement.isConnected)resultElement.innerHTML=`<p><strong>${e(result.accepted?'API accepted the request':result.error)}</strong></p><p>${Number(result.seconds).toFixed(2)} s · Output cap ${result.output_cap} · Cost ${result.cost_usd==null?'unknown':'$'+e(result.cost_usd)}${result.mode==='tools'?' · '+(result.tool_call_returned?'Tool call received':'No tool call returned at this output cap'):''}</p><details><summary>Usage and diagnostics</summary><pre>${e(pretty(result))}</pre></details>`;
       } finally {buttons.forEach(button=>button.disabled=false);}
     } else if (a === "edit-participant") participantDialog(node.dataset.id);
+    else if (a === 'use-as-reference') {
+      const enabled=node.dataset.enabled==='yes';
+      await api('/api/participant/use-as-reference',{id:node.dataset.id,enabled},true);
+      $('#dialog').close();
+      await refreshBoot();
+      await renderRoute();
+      toast(enabled?'Reference strategy added. Benchmarks with the same game rules can now be measured against it.':'No longer a reference strategy. Benchmarks that already use it keep it.');
+    }
     else if (a === "delete-participant") {
       await api("/api/participant/delete", { id: node.dataset.id }, true);
       await refreshBoot();
@@ -5416,6 +5455,7 @@ document.addEventListener("click", async (event) => {
       S.editReuse = null;
       S.editConfig =
         a === "new-demo" ? structuredClone(S.boot.demo_config) : freshConfig();
+      S.savedScenario = null;
       navigate("editor");
       if (S.view === "editor") await renderRoute();
     } else if (
@@ -5447,6 +5487,7 @@ document.addEventListener("click", async (event) => {
           config.scenario = (await api("/api/dream-team", args, true)).scenario;
         }
         S.editConfig = config;
+        S.savedScenario = null;
         S.editReasoningOverrides = reasoningOverrides;
         await renderRoute();
       } catch (error) {
@@ -5462,6 +5503,7 @@ document.addEventListener("click", async (event) => {
       S.editDraft = d.id;
       S.benchmarkWorkspace=d.workspace_id||'';
       S.editConfig = structuredClone(d.config);
+      S.savedScenario = d.config.scenario;
       S.editReasoningOverrides = d.reasoning_overrides||{};
       const reuse=d.config.reuse_preparations;
       S.editReuse=reuse?{source:reuse.source,eligible:reuse.models}:null;
@@ -5498,6 +5540,7 @@ document.addEventListener("click", async (event) => {
       S.benchmarkOpen = new Set();
       S.benchmarkWorkspace=S.workspace==='unassigned'?'':S.workspace;
       S.editConfig = structuredClone(S.detail.metadata.config);
+      S.savedScenario = S.detail.metadata.config.scenario;
       S.editReasoningOverrides = {};
       delete S.editConfig.reuse_preparations;
       S.editReuse=null;
@@ -5517,6 +5560,7 @@ document.addEventListener("click", async (event) => {
       const config = JSON.parse($("#import-config").value);
       await api("/api/plan", { config }, true);
       S.editConfig = config;
+      S.savedScenario = config.scenario;
       S.editReasoningOverrides = {};
       S.editReuse=config.reuse_preparations?{source:config.reuse_preparations.source,eligible:config.reuse_preparations.models}:null;
       $("#main").innerHTML = competitionEditor();
@@ -5694,10 +5738,14 @@ document.addEventListener("click", async (event) => {
       $('#dialog').close(); navigate('run',{run:node.dataset.run,tab:'code',session:node.dataset.session});
     } else if (a === 'add-reference') {
       const catalog=await api('/api/reference-strategies');
-      openDialog('Add reference strategy','Fixed weapons-only opponents',`<form data-form="reference-strategy">${selectField('Reference','reference',catalog.strategies.map(row=>[row.id,row.name]),'passive')}${field('Participant ID','id','reference-passive','text','','required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}"')}<p>Adapts to the competition scenario when added. Weapon scripts use its supplied equipment; they do not implement chip or summon tactics. These are practical baselines, not certified difficulty levels.</p>${catalog.strategies.map(row=>`<p><strong>${e(row.name)}</strong>: ${e(row.description)} ${row.source ? `<a href="${e(row.source)}" target="_blank" rel="noreferrer">Source (${e(row.license)})</a>` : ''}</p>`).join('')}<button type="submit" class="button primary">Add participant</button></form>`);
+      const saved=S.boot.participants.map(row=>row.spec).filter(model=>savedStrategy(model)&&!model.strategy.origin?.reference);
+      openDialog('Add reference strategy','Fixed opponents that make no model calls',`<section class="form-section"><h3>Your saved strategies</h3>
+        <p class="muted">${saved.length?'They keep the game rules and team they were written for.':'Open a conversation, then Conversation actions → Save as participant, to use one of your strategies here.'}</p>
+        ${saved.map(model=>`<div class="reference-choice"><span><strong>${e(participantName(model.id))}</strong><small class="muted"> · ${e(savedStrategySource(model))}</small></span>${referenceButton(model)}</div>`).join('')}</section>
+        <form data-form="reference-strategy"><section class="form-section"><h3>Built-in weapon scripts</h3>${selectField('Reference','reference',catalog.strategies.map(row=>[row.id,row.name]),'passive')}${field('Participant ID','id','reference-passive','text','','required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}"')}<p>Adapts to the competition scenario when added. Weapon scripts use its supplied equipment; they do not implement chip or summon tactics. These are practical baselines, not certified difficulty levels.</p>${catalog.strategies.map(row=>`<p><strong>${e(row.name)}</strong>: ${e(row.description)} ${row.source ? `<a href="${e(row.source)}" target="_blank" rel="noreferrer">Source (${e(row.license)})</a>` : ''}</p>`).join('')}<button type="submit" class="button primary">Add participant</button></section></form>`);
     } else if (a === "save-strategy") {
       const sid=node.dataset.session;
-      openDialog('Save strategy as participant',strategyName(sid),`<form data-form="saved-strategy" data-session="${e(sid)}">${field('Participant ID','id',sid.slice(0,30)+'-fixed','text','Frozen submitted files and team; no LLM calls. Requires the original scenario.','required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}"')}<button type="submit" class="button primary">Save participant</button></form>`);
+      openDialog('Save strategy as participant',strategyName(sid),`<form data-form="saved-strategy" data-session="${e(sid)}">${field('Participant ID','id',sid.slice(0,30)+'-fixed','text','Frozen submitted files and team; no LLM calls. Requires the original scenario.','required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}"')}<label class="check"><input type="checkbox" name="reference">Also use it as a reference strategy</label><button type="submit" class="button primary">Save participant</button></form>`);
     } else if (a === "session-conversation")
       navigate("run", {
         run: S.run,
@@ -5939,8 +5987,8 @@ document.addEventListener("submit", async (event) => {
       await api('/api/participant/reference',{reference:f.get('reference'),id:f.get('id')},true);
       await refreshBoot(); $('#dialog').close(); await renderRoute(); toast('Reference participant created');
     } else if (type === 'saved-strategy') {
-      await api('/api/participant/import',{run:S.run,session:form.dataset.session,id:f.get('id')},true);
-      await refreshBoot(); $('#dialog').close(); toast('Saved strategy participant created');
+      await api('/api/participant/import',{run:S.run,session:form.dataset.session,id:f.get('id'),reference:f.has('reference')},true);
+      await refreshBoot(); $('#dialog').close(); toast(f.has('reference')?'Reference strategy created':'Saved strategy participant created');
     } else if (type === 'participant-name') {
       await api('/api/participant/name',{id:form.dataset.id,display_name:f.get('display_name')},true);
       $('#dialog').close();

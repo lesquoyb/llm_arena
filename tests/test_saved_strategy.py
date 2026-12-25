@@ -121,3 +121,32 @@ class SavedStrategyTests(TestCase):
                 journal.verify()
             finally:
                 journal.db.close()
+
+    def test_saved_strategy_becomes_a_reference_and_keeps_its_scenario(self):
+        from arena.core import write_json
+        from arena.reference_evaluation import reference_model
+        config=read_json(ROOT/'configs/offline-demo.json');config['scenario']=simple_scenario()
+        saved=participant('turret','champion',config['scenario'])
+        saved['strategy']['origin']={'run':'source','session':'a-r0'}
+        built_in=participant('passive','reference-passive',config['scenario'])
+        with scratch_directory() as root:
+            store=Store(root/'runs',root/'ui')
+            write_json(store.state/'participants.json',[saved,built_in,{'id':'scripted','provider':'mock','profile':'single-shot'}])
+            chosen={**config,'evaluation_references':['champion']}
+            with self.assertRaisesRegex(ArenaError,'Unknown evaluation reference'):
+                store.resolve_models(chosen)
+            for identifier in ('scripted','missing','reference-passive'):
+                with self.assertRaises(ArenaError):store.set_reference(identifier,True)
+            with self.assertRaises(ArenaError):store.set_reference('champion','yes')
+            store.set_reference('champion',True)
+            resolved=store.resolve_models(chosen)
+            self.assertTrue(reference_model(resolved['evaluation_references'][0]))
+            self.assertEqual(resolved['evaluation_references'][0]['strategy']['files'],saved['strategy']['files'])
+            validate_config(resolved)
+            # Built-in references adapt to other rules; a saved strategy is refused instead of being rebound.
+            resolved['scenario']['max_turns']-=1
+            with self.assertRaisesRegex(ArenaError,'champion requires its original scenario'):validate_config(resolved)
+            resolved['evaluation_references']=[built_in]
+            validate_config(resolved)
+            store.set_reference('champion',False)
+            self.assertEqual(store.catalog()[0],saved)

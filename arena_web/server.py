@@ -239,7 +239,9 @@ class Application:
                 write_json(self.store.state/'participants.json',self.store.catalog()+[spec])
             return {'saved':data['id']}
         if route == "/api/participant/import":
-            return self.store.import_strategy(data["run"],data["session"],data["id"])
+            return self.store.import_strategy(data["run"],data["session"],data["id"],data.get("reference",False))
+        if route == '/api/participant/use-as-reference':
+            return self.store.set_reference(data['id'], data['enabled'])
         if route == "/api/participant":
             return self.store.save_participant(data["spec"], data.get("secret"), display_name=data.get("display_name"))
         if route == '/api/participant/name':

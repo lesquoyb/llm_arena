@@ -378,8 +378,11 @@ class Store(Workspaces):
                 self.secrets[model["api_key_env"]] = secret
         return {"saved": model["id"]}
 
-    def import_strategy(self, identifier, sid, name):
+    def import_strategy(self, identifier, sid, name, reference=False):
+        if type(reference) is not bool:
+            raise ArenaError('Choose whether this strategy is a reference')
         from arena.core import submission, source_files
+        from arena.reference_strategies import SAVED
         root=self.run_path(identifier)
         state=self.session(identifier,sid)
         info=state.get('submission')
@@ -398,13 +401,30 @@ class Store(Workspaces):
                 'submission':info,'scenario_sha256':digest(metadata['config']['scenario']),
                 'origin':{'run':identifier,'session':sid,'model':state['model'],
                           'round':state.get('generation',0)+1,'condition':state.get('condition','initial'),
-                          'model_size_billion':self.model_size(original)}}}
+                          'model_size_billion':self.model_size(original),**({'reference':SAVED} if reference else {})}}}
             # Validation uses the source scenario, rather than the default scenario.
             config=copy.deepcopy(metadata['config']);config['models']=[spec]
             config['spending']={'allow_paid_calls':False,'max_total_usd':0}
             validate_config(config)
             write_json(self.state/'participants.json',self.catalog()+[spec])
         return {'saved':name}
+
+    def set_reference(self, identifier, enabled):
+        """Offer a saved strategy wherever reference strategies are chosen, or stop offering it."""
+        from arena.reference_strategies import SAVED, built_in
+        if type(enabled) is not bool:
+            raise ArenaError('Choose whether this strategy is a reference')
+        with self.lock:
+            models = self.catalog()
+            model = next((m for m in models if m['id'] == identifier), None)
+            if model is None or model.get('profile') != 'saved-strategy':
+                raise ArenaError('Only a saved strategy can become a reference strategy')
+            if built_in(model):
+                raise ArenaError('A built-in reference strategy always stays one')
+            origin = {key: value for key, value in (model['strategy'].get('origin') or {}).items() if key != 'reference'}
+            model['strategy']['origin'] = {**origin, 'reference': SAVED} if enabled else origin
+            write_json(self.state / 'participants.json', models)
+        return {'saved': identifier, 'reference': enabled}
 
     def delete_participant(self, identifier):
         with self.lock:
@@ -813,7 +833,7 @@ class Store(Workspaces):
         policy = settings(root)
         return {"goal": self.json(root / RESULT), "comparison": self.owner(root), "id": identifier, "revision": self.revision(root) if include_revision else None, "metadata": metadata, "roster":{key:value for key,value in roster.items() if key!='models'} if roster else None, "report": report, "report_sha256": digest(report),
                 "report_pricing": self.json(root/REPORT_PRICING, {}),
-                "reference_evaluation": {"selected": [m['id'] for m in policy.get('models', [])], 'automatic':bool(policy.get('automatic')),
+                "reference_evaluation": {"scenario_sha256": digest((metadata.get('config') or {}).get('scenario')), "selected": [m['id'] for m in policy.get('models', [])], 'automatic':bool(policy.get('automatic')),
                                          "opponents": [{"id": opponent_id(m), "label": m['id'],
                                                         "reference": m['strategy']['origin']['reference']}
                                                        for m in policy.get('models', [])],

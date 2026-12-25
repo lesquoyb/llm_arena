@@ -74,6 +74,7 @@ node scripts/test-charts.cjs
 | `test-chart-explorer.cjs` | One analysis at a time, independent settings, precision and full exported legend labels |
 | `test-comparison.cjs` | Run selection, protocol groups, reference-run differences and missing scores |
 | `test-group-comparison.cjs` | Two groups of benchmarks from creation to results, with scripted participants. Needs the built engine |
+| `test-saved-references.cjs` | A strategy from a conversation becomes a reference strategy and fights in existing and new benchmarks. Needs the built engine |
 | `test-calibration-ui.cjs` | Separate calibration interface |
 
 Run scripts with `node scripts/NAME.cjs`. Each writes evidence under `runs/`; inspect the images for a layout change. A successful DOM assertion alone does not establish that the generated PNG fits its text. For chart-export changes, inspect the actual downloaded PNG and test narrow as well as wide source viewports.

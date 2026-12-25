@@ -44,7 +44,7 @@ Mock participants use `id`, `provider: "mock"` and a predefined `profile`:
 {"id": "repair", "provider": "mock", "profile": "repair-and-submit"}
 ```
 
-They make no model calls. The saved-strategy profile also uses `mock` as its transport, but contains archived source and origin data; create it through **Save as participant** or **Add reference strategy**, rather than replacing its fingerprint manually.
+They make no model calls. The saved-strategy profile also uses `mock` as its transport, but contains archived source and origin data; create it through **Save as participant** or **Add reference strategy**, rather than replacing its fingerprint manually. A saved strategy marked **Use as reference** carries `"reference": "saved"` in its `origin`; it is accepted in `evaluation_references` only with the scenario it was written for.
 
 Real model profiles require `id`, `provider`, `model`, `api_key_env` and `pricing`. IDs contain 1-40 letters, digits, underscores or hyphens, starting with a letter or digit. The model value is the exact provider ID or a supported subscription CLI alias. A profile ID may encode a parameter variant.
 

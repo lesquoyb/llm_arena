@@ -54,6 +54,7 @@ const GroupComparison = (() => {
   }
   function opponentProblem(row) {
     const runs=chosen().map(competition).filter(Boolean);
+    if(row.run&&runs.some(run=>run.id===row.run))return 'Written in one of these benchmarks';
     if(row.scenario_sha256&&runs.length&&row.scenario_sha256!==runs[0].scenario_sha256)return 'Made for other game rules or another team';
     return runs.some(run=>run.met.includes(row.id)||run.met.includes(row.sha256))?'Already played in these benchmarks':'';
   }
@@ -83,7 +84,7 @@ const GroupComparison = (() => {
     }))}</div>`;
   }
   function opponentList() {
-    if(!F.touched.opponents)F.values.evaluation.opponents=F.options.opponents.filter(row=>row.id.startsWith('reference:')&&!opponentProblem(row)).map(row=>row.id);
+    if(!F.touched.opponents)F.values.evaluation.opponents=F.options.opponents.filter(row=>row.reference&&!opponentProblem(row)).map(row=>row.id);
     return F.options.opponents.map(row=>{
       const problem=opponentProblem(row);
       return `<label class="group-opponent ${problem?'is-disabled':''}"><input type="checkbox" name="opponent" value="${e(row.id)}" ${!problem&&F.values.evaluation.opponents.includes(row.id)?'checked':''} ${problem?'disabled':''}><span><strong>${e(row.name)}</strong><small>${e(problem||row.description)}</small></span></label>`;

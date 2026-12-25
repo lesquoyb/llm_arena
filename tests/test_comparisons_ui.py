@@ -167,6 +167,42 @@ class ComparisonInterfaceTests(unittest.TestCase):
         self.assertEqual(owned, {f'{identifier}/fights/{name}' for name in ('evaluation', 'pool', 'duels')} | {row['run'] for row in detail['chases']})
         self.assertNotIn(identifier, [row['id'] for row in self.app.get('/api/comparison/options', {})['competitions']])
 
+    def test_a_strategy_taken_from_a_conversation_serves_as_a_reference(self):
+        source = next(row['id'] for row in self.store.detail('strong-1')['sessions'] if row.get('submission'))
+        self.app.post('/api/participant/import', {'run': 'strong-1', 'session': source, 'id': 'champion', 'reference': True})
+        scenario = self.store.detail('weak-1')['metadata']['config']['scenario']
+
+        def choose(run, selected=('champion',), evaluate=False):
+            return self.app.post('/api/run/reference-evaluation', {'run': run, 'selected': list(selected), 'rounds': [0], 'excluded': [],
+                                                                   'automatic': False, 'evaluate': evaluate})
+        choose('weak-1', evaluate=True)
+        self.wait('weak-1')
+        detail = self.store.detail('weak-1')
+        [opponent] = detail['reference_evaluation']['opponents']
+        self.assertEqual((opponent['label'], opponent['reference']), ('champion', 'saved'))
+        fights = self.store.fight_page('weak-1', {'kind': 'reference_strategies'}, {})['matches']
+        self.assertTrue(fights)
+        self.assertTrue(all(opponent['id'] in row['sides'] and row['result']['status'] == 'completed' for row in fights))
+        # The benchmark keeps its reference after it leaves the saved profiles; others can no longer choose it.
+        self.app.post('/api/participant/use-as-reference', {'id': 'champion', 'enabled': False})
+        choose('weak-1')
+        with self.assertRaisesRegex(ArenaError, 'Unknown reference'):
+            choose('weak-2')
+        self.app.post('/api/participant/use-as-reference', {'id': 'champion', 'enabled': True})
+        path = self.store.runs / 'weak-2/experiment.json'
+        metadata = read_json(path)
+        metadata['config']['scenario'] = {**scenario, 'max_turns': scenario['max_turns'] + 1}
+        write_json(path, metadata)
+        with self.assertRaisesRegex(ArenaError, 'champion requires its original scenario'):
+            choose('weak-2')
+        # Comparisons list it with the built-in references and say which benchmark wrote it.
+        [row] = [row for row in self.app.get('/api/comparison/options', {})['opponents'] if row['id'] == 'participant:champion']
+        self.assertEqual((row['reference'], row['run'], row['description']), (True, 'strong-1', 'Saved from strong-1'))
+        groups = [{'name': name, 'runs': [run], 'through_round': None} for name, run in (('strong', 'strong-2'), ('weak', 'weak-1'))]
+        evaluation = {'opponents': ['participant:champion', 'reference:turret'], 'count': 1}
+        identifier = self.create(groups=groups, evaluation=evaluation, chase=None)
+        self.assertEqual(self.detail(identifier)['settings']['evaluation'], evaluation)
+
     def test_a_competition_can_start_from_the_first_round_of_another(self):
         config = competition([1, 1], 'second')
         del config['models'][0]['initial_strategies']

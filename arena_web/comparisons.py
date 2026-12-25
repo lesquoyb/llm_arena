@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from arena import group_comparison
 from arena.core import ArenaError, digest, integer, read_json
-from arena.reference_strategies import CATALOG
+from arena.reference_strategies import CATALOG, built_in
 
 FOLDER = 'comparisons'
 # Blocks far from the usual competition seeds, so comparison fights are new to every strategy.
@@ -43,8 +43,8 @@ class Comparisons:
 
     def options(self):
         """What the creation form can offer: scored competitions and evaluation opponents."""
-        rows = []
-        for row in self.store.listing():
+        rows, listing = [], self.store.listing()
+        for row in listing:
             if row.get('error') or row['archived'] or row['kind'] != 'experiment' or row['comparison']:
                 continue
             root = self.store.run_path(row['id'])
@@ -60,18 +60,20 @@ class Comparisons:
                 'models': [model['id'] for model in config['models'] if model not in fixed],
                 'scenario_sha256': digest(config['scenario']), 'start': starts[0] if starts else None,
                 'met': sorted(group_comparison._met(root)
-                              | {'reference:' + model['strategy']['origin']['reference'] for model in fixed
-                                 if isinstance(model['strategy'].get('origin'), dict) and model['strategy']['origin'].get('reference')})})
+                              | {'reference:' + model['strategy']['origin']['reference'] for model in fixed if built_in(model)})})
         from arena.core import ROOT, submission
         opponents = [{'id': 'reference:' + row['id'], 'name': row['name'], 'description': row['description'], 'scenario_sha256': None,
+                      'reference': True, 'run': None,
                       'sha256': submission(ROOT / 'examples/strategies' / row['id'])['sha256']} for row in CATALOG]
         names = self.store.participant_names()
+        sources = {row['id']: row['name'] for row in listing if row.get('name')}
         for model in self.store.catalog():
-            if model.get('profile') != 'saved-strategy' or (model['strategy'].get('origin') or {}).get('reference'):
+            if model.get('profile') != 'saved-strategy' or built_in(model):
                 continue
             origin = model['strategy'].get('origin') or {}
             opponents.append({'id': 'participant:' + model['id'], 'name': names.get(model['id'], model['id']),
-                              'description': 'Saved from ' + str(origin.get('run', 'an earlier competition')),
+                              'description': 'Saved from ' + sources.get(origin.get('run'), str(origin.get('run', 'an earlier competition'))),
+                              'reference': bool(origin.get('reference')), 'run': origin.get('run'),
                               'scenario_sha256': model['strategy']['scenario_sha256'], 'sha256': model['strategy']['submission']['sha256']})
         return {'competitions': rows, 'opponents': opponents}
 
@@ -197,8 +199,7 @@ class Comparisons:
         catalog = {digest({**model, 'id': 'chaser'}): model['id'] for model in self.store.catalog()}
 
         def opponent(row):
-            strategy = row.get('strategy') or {}
-            return ('reference:' if (strategy.get('origin') or {}).get('reference') else 'participant:') + row['id']
+            return ('reference:' if built_in(row) else 'participant:') + row['id']
         return {'name': spec['name'], 'paired': spec['paired'], 'draw_margin': spec['draw_margin'],
                 'groups': [{'name': name, 'runs': [run for run in map(self._identifier, runs) if run],
                             'through_round': spec['through_round'].get(name)} for name, runs in spec['groups'].items()],

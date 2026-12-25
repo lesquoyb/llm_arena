@@ -432,7 +432,9 @@ class Jobs:
     def reference_evaluation(self, run_id, selected, rounds, excluded, evaluate, automatic=None):
         from arena.experiment import experiment_lock
         from arena.reference_evaluation import SETTINGS, reference_model, refresh_standings, settings
+        from arena.reference_strategies import for_scenario
         from arena.roster import effective, snapshot
+        from arena.saved_strategy import validate
         for values in (selected, excluded):
             if not isinstance(values, list) or any(not isinstance(value, str) for value in values) or len(set(values)) != len(values):
                 raise ArenaError('Choose distinct reference strategies')
@@ -450,15 +452,19 @@ class Jobs:
                 if 'config' not in metadata:raise ArenaError('Only model competitions support reference evaluation')
                 models = effective(root, metadata['config'])['models']
                 official = {m['id'] for m in models if reference_model(m)}
-                catalog = {m['id']: m for m in self.store.catalog() if reference_model(m)}
+                # A competition keeps the references it already uses, even after they leave the saved profiles.
+                previous = settings(root)
+                catalog = {m['id']: m for m in [*previous.get('models', []), *self.store.catalog()] if reference_model(m)}
                 if set(excluded) - official or set(selected) - catalog.keys():
                     raise ArenaError('Unknown reference strategy')
+                scenario = metadata['config']['scenario']
+                for key in selected:
+                    validate(for_scenario(catalog[key], scenario), scenario)
                 active = {m['id'] for m in models} - set(excluded) - set((snapshot(root) or {}).get('withdrawn', []))
                 sessions = self.store.states(root, ('model','generation','submission','validity'))
                 available = {state.get('generation', 0) for state in sessions.values()
                              if state.get('submission') and state.get('validity') != 'invalid' and state['model'] in active}
                 if set(rounds) - available:raise ArenaError('Choose rounds with submitted strategies')
-                previous = settings(root)
                 write_json(root/SETTINGS, {**previous, 'models': [catalog[key] for key in selected],
                                           'rounds': sorted(set(rounds)), 'excluded': sorted(excluded),
                                           'automatic':previous.get('automatic',False) if automatic is None else automatic})

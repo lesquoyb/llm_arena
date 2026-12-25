@@ -125,6 +125,10 @@ Stop the competition before **More > Edit participants** to add, withdraw or rea
 
 **Save as participant** copies a frozen submission into a reusable fixed profile. **Clone with saved preparations** reuses eligible complete preparations in a new competition. These preserve origin and historical resources, rather than producing independent new generations. Use the same scenario where required; see [reuse workflow](benchmark-plan.md#reuse-frozen-strategies-without-more-model-calls).
 
+**Use as reference**, on a saved strategy in **Participants**, turns it into a reference strategy like the built-in ones. **Save as participant** offers the same choice directly. It then appears under **Automatic reference evaluation** when creating a benchmark, in **More > Reference strategies** of existing benchmarks, and among the reference opponents of a [comparison of two groups](#compare-two-groups-of-benchmarks). Its fights stay outside standings and model feedback.
+
+Built-in references adapt to any scenario. A saved strategy keeps the exact game rules and team it was written for, so benchmarks with other rules refuse it. **Configure > Stop using as reference** removes it from these lists; benchmarks that already use it keep it.
+
 ## Files, exports and comparisons
 
 **Files** starts with sources and reports. Enable **Include raw fight, tool and provider artifacts** for the full tree. Rendered JSON/Markdown previews are bounded; Raw and downloads retain full content. Embedded HTML is escaped. Enabling static engine data does not turn it into model conversation content.
