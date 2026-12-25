@@ -79,9 +79,13 @@ class Jobs:
         return entries
 
     def running(self, run_id=None):
-        """(process, row) of the live job of a competition, or of any competition."""
+        """(process, row) of the live job of a competition, or of any competition.
+
+        A comparison job also owns the tournaments and chases inside its folder.
+        """
         for process, row in self._entries():
-            if process.poll() is None and (run_id is None or row.get('run') == run_id):
+            if process.poll() is None and (run_id is None or row.get('run') == run_id
+                                           or str(row.get('mode')).startswith('comparison_') and run_id.startswith(row['run'] + '/')):
                 return process, row
         return None, None
 
@@ -101,10 +105,89 @@ class Jobs:
                     if key not in cache: cache[key] = failure_reason(path)
                     row['note'] = cache[key]
                 rows.append(row)
+                if row.get('mode') == 'comparison_chases' and row['status'] in {'running', 'stopping'}:
+                    rows.extend({**row, 'run': run, 'comparison': row['run']} for run in self._playing(row))
             return rows
 
     def _save(self):
         write_json(self.path, self.rows)
+
+    def _credentials(self, models):
+        """Environment for a runner that may call these models."""
+        env = dict(os.environ)
+        for model in models:
+            if model["provider"] == "mock":
+                continue
+            if model['provider'] in {'claude-code', 'codex'}:
+                from arena.subscription_providers import authenticated
+                if not authenticated(model['provider']):
+                    raise ArenaError(f"Sign in to {model['provider']} locally before launching the competition")
+                continue
+            name = model["api_key_env"]
+            secret = self.store.secrets.get(name) or os.environ.get(name)
+            from arena.endpoints import optional_local_key, clean_api_key
+            secret = clean_api_key(model['provider'], secret, name)
+            if not secret and not optional_local_key(model):
+                raise ArenaError(f"Missing API key: {name}")
+            if secret:
+                env[name] = secret
+        return env
+
+    def compare(self, identifier, stage, *, parallel=2, confirm_paid=False, ceiling=None):
+        """Play the fights of a prepared group comparison, or its chases."""
+        from arena.core import integer
+        from arena.engine import Engine
+        integer(parallel, 1, 100, 'parallel ' + stage)
+        with self.lock:
+            root = self.store.comparison_path(identifier)
+            value = read_json(root / 'comparison.json')
+            if self.running(identifier)[0] is not None:
+                raise ArenaError('This comparison is already running. Wait for it or stop it.')
+            env = dict(os.environ)
+            if stage == 'fights':
+                args = ['compare', 'fight', str(root), '--parallel-fights', str(parallel)]
+            elif stage == 'chases':
+                chase = value['spec'].get('chase')
+                if not chase:
+                    raise ArenaError('This comparison has no chase settings')
+                if any(row['run'].startswith(identifier + '/') and process.poll() is None for process, row in self._entries()):
+                    raise ArenaError('A chase of this comparison is already running. Wait for it or stop it.')
+                if chase['model']['provider'] != 'mock':
+                    limit = chase['spending'].get('max_total_usd')
+                    if (confirm_paid is not True or (ceiling is None) != (limit is None)
+                            or limit is not None and amount(ceiling) != amount(limit)):
+                        raise ArenaError('Confirm the spending limit before making API calls')
+                env = self._credentials([chase['model']])
+                args = ['compare', 'chase', str(root), '--run', '--parallel', str(parallel), '--allow-updated-runner']
+            else:
+                raise ArenaError('Choose fights or chases')
+            engine = Engine()
+            job = uuid4().hex[:12]
+            logs = self.store.state / 'jobs'
+            logs.mkdir(exist_ok=True)
+            env.update(PYTHONUTF8='1', PYTHONUNBUFFERED='1', ARENA_PROJECT_ROOT=str(ROOT),
+                       ARENA_STATE_ROOT=str(Path(engine.metadata['classes']).parent))
+            options = {'start_new_session': True} if os.name == 'posix' else {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
+            row = {'id': job, 'run': identifier, 'name': value['spec']['name'], 'started_at': time.time(), 'status': 'running',
+                   'mode': 'comparison_' + stage, 'log': job + '.log'}
+            with (logs / row['log']).open('wb') as log:
+                self.process = subprocess.Popen([sys.executable, '-m', 'arena_web.worker', *args], cwd=ROOT, env=env,
+                                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **options)
+            self.current = row
+            self.active[identifier] = (self.process, row)
+            self.rows.append(row)
+            self._save()
+            self.watcher = threading.Thread(target=self._watch, args=(self.process, row), daemon=True)
+            self.watcher.start()
+            return row
+
+    def _playing(self, row):
+        """Chases a comparison job is running now, as competition IDs."""
+        try:
+            active = read_json(self.store.runs / row['run'] / 'chase-progress.json')['active']
+        except (OSError, ValueError, KeyError, ArenaError):
+            return []
+        return [f"{row['run']}/chases/{name}" for name in active]
 
     def launch(self, *, draft_id=None, run_id=None, confirm_paid=False, ceiling=None, retry_session=None, expected_config_sha256=None, allow_updated_runner=False, retry_reasoning_effort=None):
         with self.lock:
@@ -198,23 +281,7 @@ class Jobs:
                                (ceiling is not None and configured_ceiling is not None and amount(ceiling) == amount(configured_ceiling)))
             if paid and (confirm_paid is not True or not ceiling_matches):
                 raise ArenaError("Confirm the spending limit before making API calls")
-            env = dict(os.environ)
-            for model in requested_models:
-                if model["provider"] == "mock":
-                    continue
-                if model['provider'] in {'claude-code', 'codex'}:
-                    from arena.subscription_providers import authenticated
-                    if not authenticated(model['provider']):
-                        raise ArenaError(f"Sign in to {model['provider']} locally before launching the competition")
-                    continue
-                name = model["api_key_env"]
-                secret = self.store.secrets.get(name) or os.environ.get(name)
-                from arena.endpoints import optional_local_key, clean_api_key
-                secret = clean_api_key(model['provider'], secret, name)
-                if not secret and not optional_local_key(model):
-                    raise ArenaError(f"Missing API key: {name}")
-                if secret:
-                    env[name] = secret
+            env = self._credentials(requested_models)
             from arena.engine import Engine
             engine = Engine()
             from arena.recovery import engine_compatible
@@ -365,7 +432,9 @@ class Jobs:
     def reference_evaluation(self, run_id, selected, rounds, excluded, evaluate, automatic=None):
         from arena.experiment import experiment_lock
         from arena.reference_evaluation import SETTINGS, reference_model, refresh_standings, settings
+        from arena.reference_strategies import for_scenario
         from arena.roster import effective, snapshot
+        from arena.saved_strategy import validate
         for values in (selected, excluded):
             if not isinstance(values, list) or any(not isinstance(value, str) for value in values) or len(set(values)) != len(values):
                 raise ArenaError('Choose distinct reference strategies')
@@ -383,15 +452,19 @@ class Jobs:
                 if 'config' not in metadata:raise ArenaError('Only model competitions support reference evaluation')
                 models = effective(root, metadata['config'])['models']
                 official = {m['id'] for m in models if reference_model(m)}
-                catalog = {m['id']: m for m in self.store.catalog() if reference_model(m)}
+                # A competition keeps the references it already uses, even after they leave the saved profiles.
+                previous = settings(root)
+                catalog = {m['id']: m for m in [*previous.get('models', []), *self.store.catalog()] if reference_model(m)}
                 if set(excluded) - official or set(selected) - catalog.keys():
                     raise ArenaError('Unknown reference strategy')
+                scenario = metadata['config']['scenario']
+                for key in selected:
+                    validate(for_scenario(catalog[key], scenario), scenario)
                 active = {m['id'] for m in models} - set(excluded) - set((snapshot(root) or {}).get('withdrawn', []))
                 sessions = self.store.states(root, ('model','generation','submission','validity'))
                 available = {state.get('generation', 0) for state in sessions.values()
                              if state.get('submission') and state.get('validity') != 'invalid' and state['model'] in active}
                 if set(rounds) - available:raise ArenaError('Choose rounds with submitted strategies')
-                previous = settings(root)
                 write_json(root/SETTINGS, {**previous, 'models': [catalog[key] for key in selected],
                                           'rounds': sorted(set(rounds)), 'excluded': sorted(excluded),
                                           'automatic':previous.get('automatic',False) if automatic is None else automatic})
@@ -568,6 +641,15 @@ class Jobs:
             elif row.get('mode')=='retry_fights':
                 if row['status']!='stopped':row['status']='completed' if code==0 else 'failed'
                 row['note']='Engine fight recovery finished; model conversations were not resumed.'
+            elif str(row.get('mode')).startswith('comparison_') and row['status'] == 'failed':
+                from arena.group_comparison import progress
+                try: problem = progress(self.store.runs / row['run'])['unfinished'][row['mode'].removeprefix('comparison_')]
+                except (OSError, ValueError, KeyError, ArenaError): problem = 0
+                reason = failure_reason(self.store.state / 'jobs' / row['log'])
+                if reason.startswith('The runner stopped') and problem:
+                    # Everything else is finished; the same button continues from here.
+                    row.update(status='blocked', note=f'{problem} ' + ('fights failed.' if row['mode'] == 'comparison_fights' else
+                               'chases are unfinished. Open them to see why, then continue.'))
             if row['status'] == 'failed' and not row.get('note'):
                 row['note'] = failure_reason(self.store.state / 'jobs' / row['log'],
                                              None if row.get('mode')=='evaluate_references' else report)
@@ -579,7 +661,7 @@ class Jobs:
             root=self.store.runs/row['run']
             owner=self.active.get(row['run'],(None,None))[0]
             if owner is process:self.active.pop(row['run'],None)
-            if row.get('mode')=='evaluate_references':return
+            if row.get('mode')=='evaluate_references' or str(row.get('mode')).startswith('comparison_'):return
             if (owner is process or self.process is process) and row['status']!='stopped' and any((root/'fight-retry-requests').glob('*.json')):
                 self.retry_fights(row['run'],include_ready=any(read_json(path).get('include_ready') for path in (root/'fight-retry-requests').glob('*.json')))
             elif (owner is process or self.process is process) and row['status']!='stopped' and code==0 and any((root/'recovery-commands').glob('*.json')):
@@ -608,7 +690,9 @@ class Jobs:
         row = next((r for r in self.rows if r["id"] == identifier), None)
         if not row:
             raise ArenaError("Run not found")
-        path = self.store.state / "jobs" / row["log"]
+        return {"job": row, "content": self.tail(self.store.state / "jobs" / row["log"])}
+
+    def tail(self, path):
         with path.open("rb") as stream:
             stream.seek(max(0, path.stat().st_size - 128_000))
             content = stream.read().decode("utf-8", errors="replace")
@@ -621,7 +705,7 @@ class Jobs:
             secret = self.store.secrets.get(name) or os.environ.get(name)
             if secret:
                 content = content.replace(secret, "[REDACTED]")
-        return {"job": row, "content": content}
+        return content
 
     def close(self):
         with self.lock:

@@ -32,7 +32,35 @@ def validate(model, scenario=None):
     return value
 
 
-def restore(model, tools, state, sid, journal, original_scenario=None):
+def write(value, directory):
+    """Write a frozen strategy as source files and check its fingerprint."""
+    for name,content in value['files'].items():
+        path=local_path(directory,name)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(content,encoding='utf-8',newline='')
+    if submission(directory,value['submission']['entrypoint']) != value['submission']:
+        raise ArenaError('Restored strategy differs from frozen submission')
+
+
+def validate_initial(model, replicates, scenario):
+    """Existing strategies that replace a generating model's Round 1 conversations."""
+    values=model['initial_strategies']
+    if not isinstance(values,list) or len(values)!=replicates:
+        raise ArenaError(f"{model['id']}: initial_strategies needs one frozen strategy per repetition")
+    for value in values:
+        validate({'id':model['id'],'provider':'mock','profile':'saved-strategy','strategy':value},scenario)
+
+
+def starting(model, state):
+    """The frozen strategy this conversation submits as is, or None if the model must write it."""
+    if model.get('profile')=='saved-strategy' and model.get('provider')=='mock':return model
+    if model.get('initial_strategies') and state.get('generation',0)==0:
+        return {'id':model['id'],'provider':'mock','profile':'saved-strategy',
+                'strategy':model['initial_strategies'][state['replicate']]}
+    return None
+
+
+def restore(model, tools, state, sid, journal, original_scenario=None, *, permanent=True):
     # The strategy is bound to the competition's frozen scenario; audited
     # per-round rule changes (tools.scenario) do not unbind it.
     value=validate(model,tools.scenario if original_scenario is None else original_scenario)
@@ -40,17 +68,13 @@ def restore(model, tools, state, sid, journal, original_scenario=None):
     existing=workspace_files(tools.workspace)
     if any(value['submission']['files'].get(name)!=sha for name,sha in existing.items()):
         raise ArenaError('Saved strategy workspace was changed')
-    for name,content in value['files'].items():
-        path=local_path(tools.workspace,name)
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_text(content,encoding='utf-8',newline='')
-    if submission(tools.workspace,value['submission']['entrypoint']) != value['submission']:
-        raise ArenaError('Restored strategy differs from frozen submission')
+    write(value,tools.workspace)
     state['workspace_files']=workspace_files(tools.workspace)
     result=tools.call('submit',{'entrypoint':value['submission']['entrypoint']},'call-0-tool-0')
     if 'submission' not in result:
         raise ArenaError('Could not restore saved strategy')
     state['submission']=result['submission'];state['status']='submitted'
     state['saved_strategy_origin']=value['origin']
-    state['history'].append({'role':'user','content':'A frozen strategy was restored and submitted without a model call. Its code and team remain unchanged in every round.','origin':value['origin']})
+    state['history'].append({'role':'user','content':'A frozen strategy was restored and submitted without a model call. Its code and team remain unchanged in every round.' if permanent else
+                             'An existing strategy was submitted as Round 1 without a model call. Later rounds improve it.','origin':value['origin']})
     journal.save(sid,state,'saved_strategy_restored',result)

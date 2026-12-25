@@ -57,7 +57,7 @@ python -m arena tournament examples/tournament.json --out runs/source-tournament
 python -m arena report runs/source-tournament
 ```
 
-These commands invoke no model provider. `analyze` has `--entrypoint`; `fight` and `verify` have `--left-entry`, `--right-entry` and `--scenario FILE`. Each supports `--out` and `--timeout` (90 seconds by default). The deadline covers the whole engine operation, not a LeekScript turn.
+These commands invoke no model provider. `tournament --parallel-fights N` computes several fights at the same time; the default is one. `analyze` has `--entrypoint`; `fight` and `verify` have `--left-entry`, `--right-entry` and `--scenario FILE`. Each supports `--out` and `--timeout` (90 seconds by default). The deadline covers the whole engine operation, not a LeekScript turn.
 
 `verify` compares two executions of the same seeded match; see [reproducibility limits](artifacts.md#reproducibility). The example tournament has 12 ranked fights and 6 self-play diagnostics. Resume requires the same manifest and output directory, retains completed results and saves failed retries in new attempt directories. `report DIRECTORY` rebuilds tournament reports from stored results.
 
@@ -71,6 +71,8 @@ python -m arena storage report runs/final-frozen
 python -m arena storage compact runs/final-frozen --keep-files
 python -m arena docs --out docs/new-snapshot
 ```
+
+`extract`, `elo`, `compare` and `experiment start-from` select strategies from finished competitions, rate them and compare two groups of competitions. See [group comparison](group-comparison.md).
 
 The batch paths are placeholders for existing compatible runs. Freezing copies submitted source with origin metadata; it makes no provider calls. The export helper writes flat tables, whereas `experiment export` creates a portable experiment archive. Stop a run before storage compaction. `docs` extracts a new API snapshot from the built engine, without overwriting the pinned corpus. See [campaign design](benchmark-plan.md) and [artifacts](artifacts.md).
 

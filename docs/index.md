@@ -23,6 +23,7 @@ The [README](../README.md) covers the purpose and first launch. This index separ
 | [Protocol](protocol.md) | Experimental units, fixed opponents, feedback treatments, reproducibility and limitations |
 | [Scores and resource metrics](results.md) | Score denominators, pooling, progression baselines, cumulative goals, chart filters and export semantics |
 | [Benchmark campaigns](benchmark-plan.md) | Pilots, parameter variants, held-out tests and source reuse across runs |
+| [Group comparison](group-comparison.md) | Two groups of competitions: champions, pool Elo, duels and how long to beat |
 | [Repetition variance](repetition-variance.md) | Spread, paired branches and appropriate sampling units |
 | [Round feedback](round-feedback.md) | Fresh histories, inherited source and access to earlier rounds |
 | [Complete experiment](complete-experiment.md) | Runnable offline improvement experiment and its artifacts |

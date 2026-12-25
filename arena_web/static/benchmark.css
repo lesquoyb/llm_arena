@@ -106,10 +106,10 @@ body[data-view=editor] main { max-width: 1100px; padding-bottom: 140px; }
 .benchmark-import textarea { width: 100%; margin: 14px 0; }
 .benchmark-rule-fields > p { max-width: 75ch; font-size: 13px; }
 .benchmark-option-body .fight-purpose-guide > div { background: transparent; border-radius: 0; padding-inline: 0; }
-body[data-view=editor] .competition-savebar { left: 0; right: 0; justify-content: space-between; gap: 16px; padding: 14px max(24px,calc((100vw - 1036px)/2)); border-top: 1px solid var(--border); box-shadow: none; }
-body[data-view=editor] .competition-savebar > div { margin-right: 0; }
-body[data-view=editor] .competition-savebar > .actions { margin-left: auto; }
-body[data-view=editor] .competition-savebar small { margin-top: 3px; font-size: 12px; }
+body:is([data-view=editor],[data-view=group-editor]) .competition-savebar { left: 0; right: 0; justify-content: space-between; gap: 16px; padding: 14px max(24px,calc((100vw - 1036px)/2)); border-top: 1px solid var(--border); box-shadow: none; }
+body:is([data-view=editor],[data-view=group-editor]) .competition-savebar > div { margin-right: 0; }
+body:is([data-view=editor],[data-view=group-editor]) .competition-savebar > .actions { margin-left: auto; }
+body:is([data-view=editor],[data-view=group-editor]) .competition-savebar small { margin-top: 3px; font-size: 12px; }
 .benchmark-launch-facts { margin: 0 0 22px; }
 .benchmark-launch-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .benchmark-launch-facts dd { font-weight: 600; text-align: right; }
@@ -164,10 +164,10 @@ body[data-view=editor] .competition-savebar small { margin-top: 3px; font-size: 
   .benchmark-rounds { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .benchmark-rounds > .field:first-child { grid-column: 1 / -1; }
   .benchmark-option-body { padding-left: 0; }
-  body[data-view=editor] .competition-savebar { padding: 12px 16px max(12px,env(safe-area-inset-bottom)); gap: 8px; }
-  body[data-view=editor] .competition-savebar > div:first-child { flex-basis: 100%; }
-  body[data-view=editor] .competition-savebar > .actions { width: 100%; justify-content: flex-end; }
-  body[data-view=editor] main { padding-bottom: 160px; }
+  body:is([data-view=editor],[data-view=group-editor]) .competition-savebar { padding: 12px 16px max(12px,env(safe-area-inset-bottom)); gap: 8px; }
+  body:is([data-view=editor],[data-view=group-editor]) .competition-savebar > div:first-child { flex-basis: 100%; }
+  body:is([data-view=editor],[data-view=group-editor]) .competition-savebar > .actions { width: 100%; justify-content: flex-end; }
+  body:is([data-view=editor],[data-view=group-editor]) main { padding-bottom: 160px; }
   body[data-view=competitions] .draft-card { grid-template-columns: minmax(0,1fr); gap: 8px; }
   body[data-view=competitions] .draft-card-actions { grid-column: 1; grid-row: auto; margin-top: 8px; }
   body[data-view=dashboard] .metric { padding: 12px 16px; }

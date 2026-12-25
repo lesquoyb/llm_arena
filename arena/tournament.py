@@ -10,7 +10,8 @@ from .engine import Engine
 
 def schedule(manifest: dict) -> list[dict]:
     ids = [s["id"] for s in manifest["strategies"]]
-    pairs = list(itertools.combinations(ids, 2))
+    pairs = ([tuple(pair) for pair in manifest["pairs"]] if manifest.get("pairs")
+             else list(itertools.combinations(ids, 2)))
     if manifest.get("include_mirrors", False):
         pairs.extend((s, s) for s in ids)
     matches = []
@@ -255,7 +256,7 @@ def _run_tournament(engine: Engine, manifest: dict, out: Path, resume: bool = Fa
         from .fight_store import attempt_path
         base=job.get('_attempt_base',job['work'])
         return {**job,'work':attempt_path(store,out,base),'_attempt_base':base,'phase':'preparing','phase_started_at':time.time()}
-    last_report=0
+    last_report=0;report_seconds=0
     def publish(markdown=False,timing=None):
         started=time.monotonic();verification['hashes'].flush()
         if timing is not None:timing['verification_cache_flush_seconds']=time.monotonic()-started
@@ -263,15 +264,16 @@ def _run_tournament(engine: Engine, manifest: dict, out: Path, resume: bool = Fa
         if timing is not None:timing['standings_report_seconds']=time.monotonic()-started
         return value
     def save(job,result):
-        nonlocal last_report
+        nonlocal last_report,report_seconds
         record=record_for(job,result)
         started=time.monotonic();store.put_json('records/'+job['record_path'].name,record)
         job.setdefault('timings',{})['record_write_seconds']=time.monotonic()-started
         known[job['match']['id']]=scoring_record(record)
         if result['status']=='completed':
             verified_cache[job['match']['id']]=known[job['match']['id']]
-        if time.monotonic()-last_report>=.5:
-            started=time.monotonic();publish(timing=job['timings']);last_report=time.monotonic()
+        # Rebuilding the standings of a very large schedule must not slow the fights down.
+        if time.monotonic()-last_report>=max(.5,10*report_seconds):
+            started=time.monotonic();publish(timing=job['timings']);last_report=time.monotonic();report_seconds=last_report-started
             job['timings']['report_publication_seconds']=last_report-started
     publish()
     from .fight_pool import run as run_fights
@@ -289,7 +291,15 @@ def report(out: Path, *, verified_records=None, experiment=None, markdown=True) 
     ids = [s["id"] for s in experiment["manifest"]["strategies"]]
     rows = {s: {"id": s, "played": 0, "wins": 0, "draws": 0, "losses": 0,
                 "failures": 0, "operations": 0, "errors": 0, "operation_limit_hits": 0} for s in ids}
-    matrix = {a: {b: {"points": 0, "played": 0} for b in ids if a != b} for a in ids}
+    pairs = experiment["manifest"].get("pairs")
+    if pairs:
+        # A partial schedule keeps only the cells it can fill.
+        matrix = {sid: {} for sid in ids}
+        for a, b in pairs:
+            matrix[a][b] = {"points": 0, "played": 0}
+            matrix[b][a] = {"points": 0, "played": 0}
+    else:
+        matrix = {a: {b: {"points": 0, "played": 0} for b in ids if a != b} for a in ids}
     mirrors = []
     from .roster import snapshot
     roster = snapshot(out.parent)
@@ -358,13 +368,20 @@ def report(out: Path, *, verified_records=None, experiment=None, markdown=True) 
     for r in standings:
         score = f"{r['score']:.1%}" if r["score"] is not None else "N/A"
         lines.append(f"| {r['id']} | {r['played']} | {r['wins']} | {r['draws']} | {r['losses']} | {score} | {r['operations']} | {r['errors']} | {r['operation_limit_hits']} | {r['failures']} |")
-    lines += ["", "## Head-to-head score", "", "| Strategy | " + " | ".join(ids) + " |", "|---|" + "---:|" * len(ids)]
-    for a in ids:
-        cells = []
-        for b in ids:
-            cell = matrix[a].get(b)
-            cells.append(f"{cell['points'] / cell['played']:.1%} ({cell['played']})" if cell and cell["played"] else "N/A")
-        lines.append("| " + a + " | " + " | ".join(cells) + " |")
+    if pairs:
+        lines += ["", "## Head-to-head score", "", "| Strategy | Opponent | Score | Fights |", "|---|---|---:|---:|"]
+        for a, b in pairs:
+            cell = matrix.get(a, {}).get(b)
+            if cell and cell["played"]:
+                lines.append(f"| {a} | {b} | {cell['points'] / cell['played']:.1%} | {cell['played']} |")
+    else:
+        lines += ["", "## Head-to-head score", "", "| Strategy | " + " | ".join(ids) + " |", "|---|" + "---:|" * len(ids)]
+        for a in ids:
+            cells = []
+            for b in ids:
+                cell = matrix[a].get(b)
+                cells.append(f"{cell['points'] / cell['played']:.1%} ({cell['played']})" if cell and cell["played"] else "N/A")
+            lines.append("| " + a + " | " + " | ".join(cells) + " |")
     lines += ["", f"Mirror diagnostics: {len(mirrors)} (details in report.json).", "",
               "These are strategy-level descriptive scores; model-level inference requires independent generation replicates."]
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

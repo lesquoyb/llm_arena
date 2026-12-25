@@ -40,9 +40,36 @@ def parser():
         c.add_argument("--right-entry", default="main.leek")
         c.add_argument("--seed", type=int, default=101)
         c.add_argument("--scenario", type=Path, help="JSON object with team_size, max_turns, entity and optional map")
-    c = commands.add_parser("tournament", help="Run a balanced round-robin, retaining all artifacts")
+    c = commands.add_parser("tournament", help="Run a balanced round-robin or the manifest's pairs, retaining all artifacts")
     c.add_argument("manifest", type=Path)
     c.add_argument("--resume", action="store_true")
+    c.add_argument("--parallel-fights", type=int, default=1, help="Fights computed at the same time (default: 1)")
+    c = commands.add_parser("extract", help="Freeze strategies of finished competitions into a tournament manifest")
+    c.add_argument("runs", type=Path, nargs="+", help="Competition folders")
+    c.add_argument("--select", choices=["champion", "last", "all"], default="champion",
+                   help="Best valid strategy, last round, or every distinct strategy of each competition")
+    c.add_argument("--through-round", type=int, help="Ignore later rounds, to compare competitions after the same number of conversations")
+    c.add_argument("--seeds", required=True, help="Comma-separated seeds or a FIRST-LAST range")
+    c.add_argument("--out", type=Path, required=True, help="New bundle directory")
+    c = commands.add_parser("elo", help="Fit Elo ratings to a finished tournament")
+    c.add_argument("directory", type=Path)
+    c.add_argument("--out", type=Path, help="Also write elo.json and elo.csv to this directory")
+    c = commands.add_parser("compare", help="Compare two groups of competitions: champions, pool Elo, duels and how long to beat")
+    actions = c.add_subparsers(dest="action", required=True)
+    action = actions.add_parser("prepare", help="Choose champions and freeze all strategies; no fights")
+    action.add_argument("spec", type=Path)
+    action.add_argument("--out", type=Path, required=True)
+    action = actions.add_parser("fight", help="Play or finish the fights between frozen strategies; no model calls")
+    action.add_argument("directory", type=Path)
+    action.add_argument("--parallel-fights", type=int, default=2)
+    action.add_argument("--timeout", type=float, default=90)
+    action = actions.add_parser("chase", help="Prepare how-long-to-beat competitions; --run plays them with model calls")
+    action.add_argument("directory", type=Path)
+    action.add_argument("--run", action="store_true", help="Play or resume the chases. This spends money with a paid model")
+    action.add_argument("--parallel", type=int, default=1, help="Chases played at the same time")
+    action.add_argument("--allow-updated-runner", action="store_true")
+    action = actions.add_parser("report", help="Rebuild the report from finished stages")
+    action.add_argument("directory", type=Path)
     c = commands.add_parser("report", help="Rebuild tournament reports")
     c.add_argument("directory", type=Path)
     c = commands.add_parser("experiment", help="Unpaid offline mock sessions and real LeekScript tournaments")
@@ -54,6 +81,10 @@ def parser():
             action.add_argument("--out", type=Path, required=True)
         if name == "run":
             action.add_argument("--reuse-snapshot", type=Path)
+    action = actions.add_parser('start-from', help='Write a configuration whose Round 1 strategies come from another competition')
+    action.add_argument('config', type=Path)
+    action.add_argument('--run', type=Path, required=True, help='Competition whose Round 1 strategies are shared')
+    action.add_argument('--out', type=Path, required=True, help='New configuration file')
     action = actions.add_parser('retry-fights',help='Retry frozen engine fixtures without making model requests')
     action.add_argument('directory',type=Path)
     action.add_argument('--include-ready',action='store_true',help='Schedule and drain all available frozen submissions too')
@@ -132,6 +163,35 @@ def main(argv=None):
                     print(f"{run.name}: {result['files_stored']} files stored; "
                           f"{result['bytes_before'] / 1e9:.2f} GB -> {result['bytes_after'] / 1e9:.2f} GB", flush=True)
             return 0
+        if args.command == "extract":
+            from .core import parse_seeds
+            from .extraction import extract
+            if args.through_round is not None and args.through_round < 1:
+                raise ArenaError("--through-round starts at 1")
+            result = extract(args.runs, args.out.absolute(), parse_seeds(args.seeds), args.select, args.through_round)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "elo":
+            from .elo import report as elo_report
+            rows = elo_report(args.directory.absolute(), args.out and args.out.absolute())
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "compare":
+            from . import group_comparison
+            if args.action == "prepare":
+                result = group_comparison.prepare(args.spec.absolute(), args.out.absolute())
+            elif args.action == "fight":
+                if args.parallel_fights < 1:
+                    raise ArenaError("--parallel-fights must be at least 1")
+                result = group_comparison.fight(args.directory.absolute(), parallel_fights=args.parallel_fights, timeout=args.timeout)
+            elif args.action == "chase":
+                result = group_comparison.chase(args.directory.absolute(), run=args.run, parallel=args.parallel,
+                                                allow_updated_runner=args.allow_updated_runner)
+            else:
+                print(Path(group_comparison.report(args.directory.absolute())).read_text(encoding="utf-8"))
+                return 0
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return int(bool(result.get("failed")) or bool(result.get("unfinished")))
         if args.command == "calibrate":
             from .calibration import defaults, study
             if args.calibration_action == "serve":
@@ -157,6 +217,15 @@ def main(argv=None):
                 config = load_config(args.config.absolute())
                 result = plan(config) if args.action == "plan" else run(config, args.out.absolute(), prepare_only=args.action == "init",
                                                                         reuse_snapshot=getattr(args, 'reuse_snapshot', None))
+            elif args.action == 'start-from':
+                from .extraction import start_from
+                if args.out.exists():
+                    raise ArenaError('Output already exists: ' + str(args.out))
+                result = start_from(load_config(args.config.absolute()), args.run.absolute())
+                args.out.absolute().parent.mkdir(parents=True, exist_ok=True)
+                write_json(args.out.absolute(), result)
+                print(json.dumps(plan(result), ensure_ascii=False, indent=2))
+                return 0
             elif args.action=='retry-fights':
                 from .fight_recovery import run as retry_fights
                 result=retry_fights(args.directory.absolute(),include_ready=args.include_ready)
@@ -216,7 +285,10 @@ def main(argv=None):
             if args.command == "analyze":
                 result = engine.analyze(args.source.absolute(), args.entrypoint, out)
             elif args.command == "tournament":
-                result = run_tournament(engine, load_manifest(args.manifest.absolute()), out, args.resume)
+                if args.parallel_fights < 1:
+                    raise ArenaError("--parallel-fights must be at least 1")
+                result = run_tournament(engine, load_manifest(args.manifest.absolute()), out, args.resume,
+                                        parallel_fights=args.parallel_fights)
             else:
                 config = read_json(args.scenario) if args.scenario else DEFAULT_SCENARIO
                 sources = [args.left.absolute(), args.right.absolute()]

@@ -42,6 +42,16 @@ def participant(name, identifier, scenario, *, source=None):
         'origin':{'reference':name,**next(row for row in CATALOG if row['id']==name)}}}
 
 
+# Catalog entries name their script; a strategy taken from a competition only carries this mark.
+SAVED = 'saved'
+
+
+def built_in(model):
+    """A catalog script, which adapts to any scenario, rather than a strategy taken from a competition."""
+    origin=(model.get('strategy') or {}).get('origin')
+    return isinstance(origin,dict) and not origin.get('run') and origin.get('reference') in {row['id'] for row in CATALOG}
+
+
 def for_scenario(model, scenario):
     """Bind a catalog reference to this roster; imported submissions stay pinned."""
     import copy
@@ -52,7 +62,7 @@ def for_scenario(model, scenario):
     origin=value.get('origin',{})
     if not isinstance(origin,dict):return copy.deepcopy(model)
     reference=origin.get('reference')
-    if (reference not in {row['id'] for row in CATALOG} or origin.get('run') or
+    if (not built_in(model) or
             set(value['files'])-{'main.leek','team.json'} or value['submission']['entrypoint']!='main.leek' or
             value['scenario_sha256']==digest(scenario)):
         return copy.deepcopy(model)

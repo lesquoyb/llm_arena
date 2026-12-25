@@ -304,6 +304,7 @@ def run_generation(config, out, journal, engine, initial, interrupt=None, retry_
                 state["token_usage_known"] = False
                 state["missing_usage_calls"] = 0
                 state.pop("submission", None)
+                state.pop("saved_strategy_origin", None)
                 state.pop("reserved", None)
                 state.pop("assessment_sha256", None)
                 state.pop("validity", None)
@@ -335,6 +336,9 @@ def run_generation(config, out, journal, engine, initial, interrupt=None, retry_
                     message['content'] += 'Performance across your own earlier rounds in this track:\n' + '\n'.join(
                         progress_line(v['round'], feedback_for(v['session'], out / 'tournament')) for v in versions)
                     write_json(out / "feedback" / (sid + ".json"), counts)
+                    from .goal import briefing, chaser
+                    if config.get('goal') and parent_state['model'] == chaser(config)['id']:
+                        message['content'] += briefing(config, out, generation)
                 copy_submission(Path(parent["path"]), out / "sessions" / sid / "workspace", parent["submission"])
                 from .experiment import workspace_files
                 state['workspace_files'] = workspace_files(out / 'sessions' / sid / 'workspace')
@@ -486,5 +490,10 @@ def run_evolution(config, out, journal, engine, initial, interrupt=None, retry_s
                 or any(active(config,s) and s.get('generation',0)<=generation and 'submission' not in s for s in states.values())
                 or result.get('incomplete')):
             break
+        if config.get('goal'):
+            from .goal import check
+            goal = check(engine, config, out, journal, generation)
+            if goal['incomplete'] or goal['reached']:
+                break
         previous = current
     return result

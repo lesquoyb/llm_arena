@@ -51,7 +51,7 @@ Open **Benchmarks > New benchmark**, select participants, a scenario, repetition
 
 | Group | Controls |
 | --- | --- |
-| Learning & execution | Feedback/control tracks, population format, provider and fight concurrency, optional previous-round comparisons |
+| Learning & execution | Feedback/control tracks, population format, strategies copied from the Round 1 of another benchmark, provider and fight concurrency, optional previous-round comparisons |
 | Game rules & roster | Combat seeds, turn/stall limits, team stats, equipment and map settings |
 | Preparation limits | Optional model/tool calls, tests, tokens, time and estimated cost limits |
 | Saved team & import | Presets, public roster snapshots and JSON import |
@@ -125,13 +125,36 @@ Stop the competition before **More > Edit participants** to add, withdraw or rea
 
 **Save as participant** copies a frozen submission into a reusable fixed profile. **Clone with saved preparations** reuses eligible complete preparations in a new competition. These preserve origin and historical resources, rather than producing independent new generations. Use the same scenario where required; see [reuse workflow](benchmark-plan.md#reuse-frozen-strategies-without-more-model-calls).
 
+**Use as reference**, on a saved strategy in **Participants**, turns it into a reference strategy like the built-in ones. **Save as participant** offers the same choice directly. It then appears under **Automatic reference evaluation** when creating a benchmark, in **More > Reference strategies** of existing benchmarks, and among the reference opponents of a [comparison of two groups](#compare-two-groups-of-benchmarks). Its fights stay outside standings and model feedback.
+
+Built-in references adapt to any scenario. A saved strategy keeps the exact game rules and team it was written for, so benchmarks with other rules refuse it. **Configure > Stop using as reference** removes it from these lists; benchmarks that already use it keep it.
+
 ## Files, exports and comparisons
 
 **Files** starts with sources and reports. Enable **Include raw fight, tool and provider artifacts** for the full tree. Rendered JSON/Markdown previews are bounded; Raw and downloads retain full content. Embedded HTML is escaped. Enabling static engine data does not turn it into model conversation content.
 
 The journal and Files views expose the run's recorded artifacts, including logical paths held in fight stores. Downloading an experiment creates a separate copy with a hash inventory. CSV downloads have different row grains; do not sum repeated generation costs after joining them onto fights. See [artifacts and exports](artifacts.md).
 
-**Compare** searches and selects runs, then groups compatible protocols. Its reference run determines signed percentage-point differences. Missing results stay missing. A display-name match does not establish protocol compatibility. [Workspaces](workspaces.md) explains aggregation and [results](results.md) explains weighting.
+**Compare > Benchmarks side by side** searches and selects runs, then groups compatible protocols. Its reference run determines signed percentage-point differences. Missing results stay missing. A display-name match does not establish protocol compatibility. [Workspaces](workspaces.md) explains aggregation and [results](results.md) explains weighting.
+
+## Compare two groups of benchmarks
+
+**Compare > Two groups of benchmarks** answers a question such as "does crossover write better strategies than standard improvement?". Each group should hold several finished benchmarks: one benchmark is one observation, whatever its number of fights.
+
+1. Select **New comparison**, name both groups and assign benchmarks to **Group 1** or **Group 2**. **Add all of one type** fills a group with every crossover, one-parent or standard benchmark. Benchmarks with other game rules cannot be mixed.
+2. Keep the reference opponents that none of these benchmarks met. They measure the general level.
+3. Choose who improves the losing strategies, how many conversations it may use and, for a paid model, a spending limit. The limit applies to each attempt separately.
+4. **Create comparison** freezes the best strategy of every benchmark. Settings can change until the first fight.
+5. **Start fights** plays all fights on this computer without calling a model. **Stop** keeps finished fights, and **Continue** plays the missing ones.
+6. **Start** under **How long to beat** gives every losing strategy to the chosen participant until it beats the winner. This is the only stage that can call a paid model. The dialog shows the maximum number of conversations and the maximum spending before it asks for authorization.
+
+Results appear on the same page after each stage: Elo of every champion, a matrix of duels, how many conversations the losers needed, averages of each group and the full ranking of strategies. The matrix shows the fight score, the conversations or the cost. Charts export to PNG, and **Download** gives the report and the data tables.
+
+Every attempt to catch up opens like a normal benchmark. Its Summary starts with the goal: the score against the winner and the change against hidden opponents after each conversation. These attempts and the comparison fights are stored under `runs/comparisons/` and stay out of the other lists.
+
+To give two benchmarks the same first strategies, open **Learning & execution > Round 1 strategies** in the second one and select the first. **Benchmarks go in pairs** then compares each pair separately.
+
+[Group comparison](group-comparison.md) defines champions, Elo, the statistical test and the lead.
 
 ## Appearance and updates
 

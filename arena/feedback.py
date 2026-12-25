@@ -49,7 +49,20 @@ def available_tools(state):
             'read_past_fight': 'Read the selected parent fight returned by list_past_fights. Only that parent’s own logs are accessible.',
         }
         tools = [{**tool, 'description': descriptions.get(tool['name'], tool['description'])} for tool in tools]
+    elif state.get('replaces'):
+        descriptions = {
+            'list_submissions': 'List the frozen selected parent, its round and files.',
+            'read_submitted_file': 'Read one frozen parent file. Set parent to 1 and use the round and path from list_submissions. Follow next_offset.',
+            'list_past_fights': 'List tournament results for the selected parent, from its own perspective.',
+            'read_past_fight': 'Read a parent fight returned by list_past_fights. Only that parent’s own logs are accessible.',
+        }
+        tools = [{**tool, 'description': descriptions.get(tool['name'], tool['description'])} for tool in tools]
     return tools
+
+
+def opponent_alias(session):
+    """Name shown to a model for an opponent; it hides who wrote it and changes every round."""
+    return 'opponent-' + digest(session)[:8]
 
 
 class PastFights:
@@ -126,7 +139,7 @@ class PastFights:
         if source_view and record.get('source_parent'):
             source_view['parent'] = record['source_parent']
             source_view['read']['arguments']['parent'] = record['source_parent']
-        return {'own_submission':source_view, 'fight_id': identifier, 'round':match.get('round',self.round), 'opponent': 'opponent-' + digest(match['sides'][1-side])[:8],
+        return {'own_submission':source_view, 'fight_id': identifier, 'round':match.get('round',self.round), 'opponent': opponent_alias(match['sides'][1-side]),
                 'own_side': side, 'status': result['status'],
                 'result': ('unscored' if result['status'] != 'completed' else 'draw' if result['winner_side'] == -1
                            else 'win' if result['winner_side'] == side else 'loss'),

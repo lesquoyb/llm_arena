@@ -15,6 +15,7 @@ import webbrowser
 
 from arena.core import ArenaError, ROOT, digest, file_lock, read_json
 from arena.experiment import plan, validate_config
+from .comparisons import Comparisons
 from .data import Store, safe_path
 from .jobs import Jobs
 
@@ -25,6 +26,7 @@ class Application:
     def __init__(self, store=None):
         self.store = store or Store()
         self.jobs = Jobs(self.store)
+        self.comparisons = Comparisons(self.store, self.jobs)
         self.token = secrets.token_urlsafe(32)
 
     def engine_status(self):
@@ -102,6 +104,14 @@ class Application:
             root=store.run_path(run)
             return {'latest':store.json(root/'fight-performance.json',{}),'samples':read(root),
                     'units':'CPU cores = CPU seconds / wall seconds. Phase and I/O times sum concurrent work and overlap; do not add them as percentages. Throughput is the last 60 seconds.'}
+        if route == '/api/comparisons':
+            return self.comparisons.listing()
+        if route == '/api/comparison':
+            return self.comparisons.detail(value('id'))
+        if route == '/api/comparison/options':
+            return self.comparisons.options()
+        if route == '/api/comparison/log':
+            return self.comparisons.log(value('id'), value('duel'))
         if route == "/api/runs":
             return {"runs": store.listing(), "jobs": self.jobs.listing()}
         if route == '/api/workspace':
@@ -229,7 +239,9 @@ class Application:
                 write_json(self.store.state/'participants.json',self.store.catalog()+[spec])
             return {'saved':data['id']}
         if route == "/api/participant/import":
-            return self.store.import_strategy(data["run"],data["session"],data["id"])
+            return self.store.import_strategy(data["run"],data["session"],data["id"],data.get("reference",False))
+        if route == '/api/participant/use-as-reference':
+            return self.store.set_reference(data['id'], data['enabled'])
         if route == "/api/participant":
             return self.store.save_participant(data["spec"], data.get("secret"), display_name=data.get("display_name"))
         if route == '/api/participant/name':
@@ -245,9 +257,15 @@ class Application:
             return self.store.delete_participant_group(data['id'])
         if route == '/api/participant/groups':
             return self.store.set_participant_groups(data['participant'],data.get('groups',[]))
+        if route == '/api/comparison':
+            return self.comparisons.create(data)
+        if route == '/api/comparison/launch':
+            return self.comparisons.launch(data)
+        if route == '/api/comparison/discard':
+            return self.comparisons.discard(data['id'])
         if route == "/api/competition":
             options={'workspace_id':data['workspace_id']} if 'workspace_id' in data else {}
-            return self.store.save_draft(data["config"], data.get("id"), reasoning_overrides=data.get('reasoning_overrides'), **options)
+            return self.store.save_draft(self.store.starting_from(data["config"], data.get('start_from')), data.get("id"), reasoning_overrides=data.get('reasoning_overrides'), **options)
         if route == '/api/workspace':
             return self.store.save_workspace(data['name'],data.get('id'),data.get('description',''))
         if route == '/api/workspace/delete':
@@ -270,7 +288,8 @@ class Application:
                          '_parallel_requests':roster.get('parallel_requests',config.get('parallel_requests',1)),
                          '_fixed_reference_repetitions':read_json(root/'experiment.json').get('fixed_reference_repetitions',config['replicates'])}
                 return {**plan(planned),'active_models':[model['id'] for model in selected['models']], 'config':config,'config_sha256':digest(config)}
-            config = data['config'] if data.get('frozen') else self.store.resolve_models(data['config'], data.get('reasoning_overrides'))
+            config = data['config'] if data.get('frozen') else self.store.resolve_models(
+                self.store.starting_from(data['config'], data.get('start_from')), data.get('reasoning_overrides'))
             return {**plan(validate_config(config)), 'config':config, 'config_sha256':digest(config)}
         if route == '/api/run/participants':
             return self.jobs.participants(data['run'], data.get('participants'), data.get('frozen_tracks'), data.get('compare_previous_round'), data.get('parallel_fights'), data.get('request_order'), data.get('parallel_requests'), data.get('rule_change'), data.get('max_retries'))
@@ -412,6 +431,11 @@ class Handler(BaseHTTPRequestHandler):
                 filename=(query['workspace'][0]+'-' if 'workspace' in query else '')+table+'.csv'
                 self.headers_for(200, 'text/csv; charset=utf-8', len(body), filename)
                 self.wfile.write(body)
+            elif parsed.path == '/api/comparison/file':
+                path = app.comparisons.download(query['id'][0], query['name'][0])
+                body = path.read_bytes()
+                self.headers_for(200, 'application/octet-stream', len(body), path.name)
+                self.wfile.write(body)
             elif parsed.path == "/api/file":
                 root = app.store.run_path(query["run"][0])
                 path = safe_path(root, query["path"][0])
@@ -427,7 +451,7 @@ class Handler(BaseHTTPRequestHandler):
             elif parsed.path.startswith("/api/"):
                 self.json_response(200, app.get(parsed.path, query))
             else:
-                names = {"/": "index.html", "/app.js": "app.js", "/live-dom.js":"live-dom.js", "/repetition-stats.js":"repetition-stats.js", "/repetition-chart.js":"repetition-chart.js", "/fight-charts.js":"fight-charts.js", "/reference-progress.js":"reference-progress.js", "/cost-to-beat.js":"cost-to-beat.js", "/chart-export.js":"chart-export.js", "/style.css": "style.css", "/workspace.css": "workspace.css", "/charts.css": "charts.css", "/benchmark.css": "benchmark.css", "/run.css": "run.css", "/favicon.png": "favicon.png"}
+                names = {"/": "index.html", "/app.js": "app.js", "/live-dom.js":"live-dom.js", "/group-comparison.js":"group-comparison.js", "/group-comparison.css":"group-comparison.css", "/goal-progress.js":"goal-progress.js", "/repetition-stats.js":"repetition-stats.js", "/repetition-chart.js":"repetition-chart.js", "/fight-charts.js":"fight-charts.js", "/reference-progress.js":"reference-progress.js", "/cost-to-beat.js":"cost-to-beat.js", "/chart-export.js":"chart-export.js", "/style.css": "style.css", "/workspace.css": "workspace.css", "/charts.css": "charts.css", "/benchmark.css": "benchmark.css", "/run.css": "run.css", "/favicon.png": "favicon.png"}
                 if parsed.path not in names:
                     self.json_response(404, {"error": "Page not found"})
                     return

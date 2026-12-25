@@ -378,8 +378,11 @@ class Store(Workspaces):
                 self.secrets[model["api_key_env"]] = secret
         return {"saved": model["id"]}
 
-    def import_strategy(self, identifier, sid, name):
+    def import_strategy(self, identifier, sid, name, reference=False):
+        if type(reference) is not bool:
+            raise ArenaError('Choose whether this strategy is a reference')
         from arena.core import submission, source_files
+        from arena.reference_strategies import SAVED
         root=self.run_path(identifier)
         state=self.session(identifier,sid)
         info=state.get('submission')
@@ -398,13 +401,30 @@ class Store(Workspaces):
                 'submission':info,'scenario_sha256':digest(metadata['config']['scenario']),
                 'origin':{'run':identifier,'session':sid,'model':state['model'],
                           'round':state.get('generation',0)+1,'condition':state.get('condition','initial'),
-                          'model_size_billion':self.model_size(original)}}}
+                          'model_size_billion':self.model_size(original),**({'reference':SAVED} if reference else {})}}}
             # Validation uses the source scenario, rather than the default scenario.
             config=copy.deepcopy(metadata['config']);config['models']=[spec]
             config['spending']={'allow_paid_calls':False,'max_total_usd':0}
             validate_config(config)
             write_json(self.state/'participants.json',self.catalog()+[spec])
         return {'saved':name}
+
+    def set_reference(self, identifier, enabled):
+        """Offer a saved strategy wherever reference strategies are chosen, or stop offering it."""
+        from arena.reference_strategies import SAVED, built_in
+        if type(enabled) is not bool:
+            raise ArenaError('Choose whether this strategy is a reference')
+        with self.lock:
+            models = self.catalog()
+            model = next((m for m in models if m['id'] == identifier), None)
+            if model is None or model.get('profile') != 'saved-strategy':
+                raise ArenaError('Only a saved strategy can become a reference strategy')
+            if built_in(model):
+                raise ArenaError('A built-in reference strategy always stays one')
+            origin = {key: value for key, value in (model['strategy'].get('origin') or {}).items() if key != 'reference'}
+            model['strategy']['origin'] = {**origin, 'reference': SAVED} if enabled else origin
+            write_json(self.state / 'participants.json', models)
+        return {'saved': identifier, 'reference': enabled}
 
     def delete_participant(self, identifier):
         with self.lock:
@@ -413,6 +433,14 @@ class Store(Workspaces):
             write_json(self.state/'participant-groups.json',groups)
             write_json(self.state / "participants.json", [m for m in self.catalog() if m["id"] != identifier])
         return {"deleted": identifier}
+
+    def starting_from(self, config, source=None):
+        """Use the Round 1 strategies of another competition instead of new conversations."""
+        if not source:
+            return config
+        from arena.extraction import start_from
+        models = [{key: value for key, value in model.items() if key != 'initial_strategies'} for model in config['models']]
+        return start_from(self.resolve_models({**config, 'models': models}, bind_reuse_source=False), self.run_path(source))
 
     def resolve_models(self, config, reasoning_overrides=None, *, bind_reuse_source=True):
         result = copy.deepcopy(config)
@@ -432,8 +460,10 @@ class Store(Workspaces):
             from arena.preparation_reuse import model_ids, validate
             validate(result)
             reused = model_ids(result)
-        result['models'] = [for_scenario(model if model['id'] in reused else catalog.get(model['id'], model),
-                                         result['scenario']) for model in result['models']]
+        # Existing starting strategies belong to the competition, not to the saved profile.
+        result['models'] = [{**for_scenario(model if model['id'] in reused else catalog.get(model['id'], model),
+                                            result['scenario']),
+                             **{key: model[key] for key in ('initial_strategies',) if key in model}} for model in result['models']]
         if reused and bind_reuse_source:
             source = self.run_path(result['reuse_preparations']['source'])
             from arena.roster import effective, snapshot
@@ -508,6 +538,27 @@ class Store(Workspaces):
         if not (root / "experiment.json").is_file():
             raise ArenaError("Competition not found")
         return root
+
+    def comparison_path(self, identifier):
+        root = safe_path(self.runs, identifier)
+        if not (root / "comparison.json").is_file():
+            raise ArenaError("Comparison not found")
+        return root
+
+    def comparison_paths(self):
+        for base, dirs, files in os.walk(self.runs, followlinks=False):
+            directory = Path(base)
+            dirs[:] = [d for d in dirs if not is_link(directory / d) and not d.startswith(".")]
+            if "comparison.json" in files:
+                yield directory
+            if "comparison.json" in files or "experiment.json" in files:
+                dirs[:] = []
+
+    def owner(self, path):
+        """The group comparison that created this tournament or chase, if any."""
+        if len(path.relative_to(self.runs).parts) < 3 or not (path.parents[1] / "comparison.json").is_file():
+            return None
+        return path.parents[1].relative_to(self.runs).as_posix()
 
     def run_paths(self):
         for base, dirs, files in os.walk(self.runs, followlinks=False):
@@ -637,7 +688,7 @@ class Store(Workspaces):
 
     @measure('listing')
     def listing(self):
-        rows = [self._listing_row(path, path.relative_to(self.runs).as_posix()) for path in self.run_paths()]
+        rows = [{**self._listing_row(path, path.relative_to(self.runs).as_posix()), "comparison": self.owner(path)} for path in self.run_paths()]
         memberships=self.workspace_index()['runs']
         return sorted([{**row,'workspace_id':memberships.get(row['id'])} for row in rows], key=lambda r: r.get("created_at", 0), reverse=True)
 
@@ -653,7 +704,7 @@ class Store(Workspaces):
                     event_id = connection.execute('SELECT coalesce(max(id),0) FROM events'+('' if include_events else " WHERE kind='participants_updated'")).fetchone()[0]
         files = [root/'report.json', root/'analysis.json'] if include_records and include_reports else [root/'experiment.json']
         from arena.reference_evaluation import SETTINGS
-        files.extend((root/SETTINGS,root/REPORT_PRICING))
+        files.extend((root/SETTINGS,root/REPORT_PRICING,root/'goal.json'))
         stamps=[]
         for path in files:
             try:stat=path.stat()
@@ -778,10 +829,11 @@ class Store(Workspaces):
         sessions.sort(key=lambda s:(s.get('model',''),s.get('replicate',0),s.get('generation',0),s.get('condition','')))
         report=self.json(root / "report.json", {})
         from arena.reference_evaluation import settings, reference_model, opponent_id
+        from arena.goal import RESULT
         policy = settings(root)
-        return {"id": identifier, "revision": self.revision(root) if include_revision else None, "metadata": metadata, "roster":{key:value for key,value in roster.items() if key!='models'} if roster else None, "report": report, "report_sha256": digest(report),
+        return {"goal": self.json(root / RESULT), "comparison": self.owner(root), "id": identifier, "revision": self.revision(root) if include_revision else None, "metadata": metadata, "roster":{key:value for key,value in roster.items() if key!='models'} if roster else None, "report": report, "report_sha256": digest(report),
                 "report_pricing": self.json(root/REPORT_PRICING, {}),
-                "reference_evaluation": {"selected": [m['id'] for m in policy.get('models', [])], 'automatic':bool(policy.get('automatic')),
+                "reference_evaluation": {"scenario_sha256": digest((metadata.get('config') or {}).get('scenario')), "selected": [m['id'] for m in policy.get('models', [])], 'automatic':bool(policy.get('automatic')),
                                          "opponents": [{"id": opponent_id(m), "label": m['id'],
                                                         "reference": m['strategy']['origin']['reference']}
                                                        for m in policy.get('models', [])],

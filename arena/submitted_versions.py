@@ -14,7 +14,7 @@ class OwnSubmissions:
         self.out, self.state = out, state
 
     def versions(self):
-        if len(self.state.get('parents', [])) == 2:
+        if self.state.get('replaces'):
             # Read the authoritative checkpoint without opening a writer.
             result = []
             with closing(sqlite3.connect((self.out/'journal.sqlite').as_uri()+'?mode=ro', uri=True)) as db:
@@ -61,7 +61,8 @@ class OwnSubmissions:
             if type(offset) is not int or offset<0 or type(limit) is not int or not 1<=limit<=100:
                 raise ArenaError('Invalid version page')
             rows=self.versions(); selected=rows[offset:offset+limit]
-            return {'scope':('Both selected crossover parents; no other sources.' if self.state.get('replaces')
+            return {'scope':('Both selected crossover parents; no other sources.' if len(self.state.get('parents', [])) == 2
+                             else 'The selected parent; no other sources.' if self.state.get('replaces')
                              else 'Your own submitted code from earlier rounds of this track; no fight results.'),
                     'submissions':[{'round':r['round'], **({'parent':r['parent']} if 'parent' in r else {}),'entrypoint':r['submission']['entrypoint'],'files':sorted(r['submission']['files'])} for r in selected],
                     'next_offset':offset+limit if offset+limit<len(rows) else None}
@@ -71,6 +72,8 @@ class OwnSubmissions:
         parent = arguments.get('parent')
         if parent is not None and (type(parent) is not int or parent not in (1,2)):
             raise ArenaError('parent must be 1 or 2')
+        if self.state.get('replaces') and len(self.state['parents']) == 1 and parent == 2:
+            raise ArenaError('This strategy has a single parent; use parent=1')
         row=next((r for r in self.versions() if r['round']==number and r.get('parent')==parent),None)
         if not row: raise ArenaError('That round is not an earlier submission of this track')
         path=arguments.get('path'); expected=row['submission']['files'].get(path)

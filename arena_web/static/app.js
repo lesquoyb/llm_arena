@@ -572,6 +572,8 @@ function route() {
   S.modelFilter = q.get("model");
   S.offset = Number(q.get("offset") || 0);
   S.explicitOffset = q.has("offset");
+  S.groupId = q.get("id");
+  S.groupReplace = q.has("replace");
   S.matchFilters = Object.fromEntries(
     [
       "kind",
@@ -594,6 +596,8 @@ function route() {
   S.file = null;
   S.matchPath = null;
   const nextPage = `${S.view}/${S.run}/${S.tab}`;
+  if(S.view!=='group')S.group=null;
+  if(S.view!=='editor')S.editRoundOne=null;
   if (S.view==='run' && S.detail?.id===S.run)
     $('#main').innerHTML='<div id="run-chrome">'+runHeader(S.detail)+'</div>'+runFilters(S.detail)+'<section id="run-content" class="panel" aria-busy="true">Loading…</section>';
   renderRoute().then(() => {
@@ -656,7 +660,7 @@ function competitionActivity(activity=S.activity) {
   const labels={retry_backoff:'Waiting for automatic provider retry',starting:'Starting / resuming',checkpoint_verification:'Checking saved history and source integrity',scheduling_preparations:'Scheduling / resuming model conversations',checking_fights:'Checking completed fights and scheduling missing fights',request_preparation:'Preparing provider request',tournament_fight:'Tournament fight',reference_fight:'Reference evaluation',previous_round_fight:'Previous-round comparison (unscored)',validation:'Validating a submitted strategy',preparation_analysis:'Compiling a preparation script',preparation_fight:'Preparation test (unscored)'};
   if(S.tab!=='activity') {
     if(!activity||S.activityRun!==S.run)return `<section id="competition-activity" class="activity-inline"><span>Loading activity…</span>${btn('Activity','tab','data-tab="activity"')}</section>`;
-    const title=activity.operation?.kind&&activity.operation.kind!=='idle'?(labels[activity.operation.kind]||text(activity.operation.kind)):activity.running?'Scheduling next work':text(activity.job_status||'Stopped');
+    const title=activity.operation?.kind&&activity.operation.kind!=='idle'?(labels[activity.operation.kind]||text(activity.operation.kind)):activity.running?'Scheduling next work':text(activity.job_status||(S.boot.runs.find(run=>run.id===S.run)?.complete?'completed':'stopped'));
     return `<section id="competition-activity" class="activity-inline"><strong>${e(title)}${activity.work_round?` · Round ${activity.work_round}`:""}</strong><span>Round ${activity.round}${activity.rounds==null?'':` / ${activity.rounds}`}</span><span>${activity.strategies_ready} / ${activity.strategies_expected} prepared</span><span>${fmt(activity.tournament_completed)} / ${fmt(activity.tournament_total)} fights</span>${activity.failed_preparations?`<span class="badge orange">${activity.failed_preparations} need attention</span>`:''}${!activity.running&&activity.job_status==='failed'&&activity.job_note?`<span class="activity-error">${e(activity.job_note)}</span>`:''}${btn('Activity','tab','data-tab="activity"')}</section>`;
   }
 
@@ -756,14 +760,11 @@ function updateChrome() {
   alert.hidden=!!S.boot.engine.ready;
   if(!S.boot.engine.ready)alert.innerHTML=`<strong>Engine check failed.</strong> ${e(S.boot.engine.error||'New fights cannot start.')} Existing results remain readable. ${btn('Recheck engine','refresh')}`;
   $("#active-count").textContent = activeJobs().length || "";
+  const section = S.view === "run" && S.boot?.runs.find(run=>run.id===S.run)?.comparison ? "compare" : S.view === "run" || S.view === "editor" ? "competitions" : GroupComparison.VIEWS.includes(S.view) ? "compare" : S.view;
   $$("[data-nav]").forEach((n) => {
-    const current = n.dataset.nav === (S.view === "run" || S.view === "editor" ? "competitions" : S.view);
+    const current = n.dataset.nav === section;
     if (current) n.setAttribute("aria-current", "page"); else n.removeAttribute("aria-current");
-    n.classList.toggle(
-      "active",
-      n.dataset.nav ===
-        (S.view === "run" || S.view === "editor" ? "competitions" : S.view),
-    );
+    n.classList.toggle("active", current);
   });
 }
 async function renderRoute() {
@@ -775,6 +776,7 @@ async function renderRoute() {
   replayTimer = null;
   R = null;
   updateChrome();
+  if (GroupComparison.VIEWS.includes(S.view)) {await GroupComparison.render(epoch);return;}
   if (S.view === 'workspaces' && S.workspace) {
     const workspace=S.workspace;
     S.workspaceSummary=null;S.workspaceLoadError=null;
@@ -888,8 +890,12 @@ function recentRuns(runs) {
     return `<article class="recent-run"><div class="run-mark ${["running","stopping"].includes(state) ? "is-active" : ""}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3h8v5a4 4 0 0 1-8 0V3ZM8 5H4v2a5 5 0 0 0 5 5M16 5h4v2a5 5 0 0 1-5 5M12 12v6M7 21h10M9 18h6v3H9z"/></svg></div><div class="recent-run-name"><button class="card-title" data-action="open-run" data-run="${e(r.id)}">${e(r.name)}</button><small>${e(r.id)} · ${date(r.created_at)}</small></div>${status(state)}<div class="recent-run-stat"><strong>${fmt(completed(r.report))}</strong><small>fights</small></div><button class="icon-button" data-action="open-run" data-run="${e(r.id)}" aria-label="Open ${e(r.name)}">→</button></article>`;
   }).join("")}</div>` : empty("Your first benchmark", "Add participants, choose a scenario, then launch a run.", btn("Create benchmark","new-competition","",true));
 }
+// Fights and attempts of a group comparison are listed on its own page.
+function listedRuns() {
+  return scoped(S.boot.runs).filter(run=>!run.comparison);
+}
 function dashboard() {
-  const runs = scoped(S.boot.runs).filter((r) => !r.archived),
+  const runs = listedRuns().filter((r) => !r.archived),
     known = runs.filter((r) => r.report?.cost_usd != null),
     unknown = runs.filter((r) => r.report && r.report.cost_usd === null).length;
   return (
@@ -1022,7 +1028,7 @@ function participantProfiles(term='') {
   return S.boot.participants.filter(({spec:m})=>{
     const groups=participantGroups(m.id);
     return (!selected || (selected==='ungrouped' ? !groups.length : groups.some(g=>g.id===selected))) &&
-      `${m.id} ${participantName(m.id)} ${m.provider} ${m.model||m.profile} ${groups.map(g=>g.name).join(' ')}`.toLowerCase().includes(term.toLowerCase());
+      `${m.id} ${participantName(m.id)} ${m.provider} ${m.model||m.profile} ${m.strategy?.origin?.reference?'reference strategy':''} ${groups.map(g=>g.name).join(' ')}`.toLowerCase().includes(term.toLowerCase());
   });
 }
 function refreshParticipantCards() {
@@ -1050,13 +1056,23 @@ function competitionGroupPicker() {
   return `<div class="competition-group-picker">${selectField('Add participants from group','participant_group',[['','Choose a group'],...groups.map(g=>[g.id,`${g.name} (${g.members.length})`])],'')}${btn('Add group','add-competition-group',groups.length?'':'disabled')}${btn('Clear selection','clear-competition-participants')}</div><p id="group-selection-status" class="muted" aria-live="polite"></p>`;
 }
 
+// A strategy taken from a competition, as opposed to a built-in reference script.
+function savedStrategy(model) {return model.profile==='saved-strategy'&&!!(model.strategy?.origin?.run||!model.strategy?.origin?.reference);}
+function referenceButton(model) {
+  const enabled=!!model.strategy.origin?.reference;
+  return btn(enabled?'Stop using as reference':'Use as reference','use-as-reference',`type="button" data-id="${e(model.id)}" data-enabled="${enabled?'':'yes'}"`);
+}
+function savedStrategySource(model) {
+  const run=model.strategy?.origin?.run;
+  return run?`Saved from ${S.boot.runs.find(row=>row.id===run)?.name||run}`:'Saved strategy';
+}
 function participantCards(term = "") {
   const profiles = participantProfiles(term);
   return profiles.length ? profiles.map(({spec:m,key_configured,key_optional}) => `<article class="profile-card">
-    <div class="profile-identity"><div class="profile-card-top"><span class="provider-mark provider-${e(m.provider)}" aria-hidden="true">${e((PROVIDER_NAMES[m.provider] || m.provider)[0])}</span>${badge(m.profile === "saved-strategy" ? "Saved strategy" : PROVIDER_NAMES[m.provider] || m.provider)}</div>
+    <div class="profile-identity"><div class="profile-card-top"><span class="provider-mark provider-${e(m.provider)}" aria-hidden="true">${e((PROVIDER_NAMES[m.provider] || m.provider)[0])}</span>${badge(m.profile === "saved-strategy" ? (m.strategy.origin?.reference ? "Reference strategy" : "Saved strategy") : PROVIDER_NAMES[m.provider] || m.provider)}</div>
     <h2><button class="card-title" data-action="edit-participant" data-id="${e(m.id)}">${e(participantName(m.id))}</button></h2><p class="profile-model">${savedParticipantName(m.id)?`${e(m.id)} · `:''}${e(m.model || m.profile)}</p><div class="participant-group-tags">${participantGroups(m.id).map(g=>badge(g.name)).join("")}</div></div>
     <dl class="profile-facts">${m.model_size_billion ? `<div><dt>Model size</dt><dd>${fmt(m.model_size_billion,3)}B parameters</dd></div>` : ""}<div><dt>Reasoning</dt><dd>${m.provider === "mock" ? "Scripted" : e(reasoningLabel(m.parameters))}</dd></div>${SUBSCRIPTION_PROVIDERS.includes(m.provider) ? `<div><dt>CLI tools</dt><dd>${m.parameters?.cli_tools === true ? "Allowed" : "Arena tools only"}</dd></div>` : ""}<div><dt>Input / output · $ / 1M</dt><dd>${SUBSCRIPTION_PROVIDERS.includes(m.provider) ? "Subscription quota" : m.pricing ? `${e(m.pricing.input_per_million)} / ${e(m.pricing.output_per_million)}` : "No API cost"}</dd></div></dl>
-    <div class="profile-card-footer"><div class="profile-status">${m.provider === "mock" ? badge("Ready", "green") : SUBSCRIPTION_PROVIDERS.includes(m.provider) ? badge(key_configured ? "Account connected" : "Sign in required", key_configured ? "green" : "orange") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}</div>${m.provider!=="mock"?btn(SUBSCRIPTION_PROVIDERS.includes(m.provider)?"Test subscription":"Test API","test-model",`data-id="${e(m.id)}"`):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}<button class="icon-button" data-action="delete-participant" data-id="${e(m.id)}" title="Remove profile" aria-label="Remove ${e(m.id)}">×</button></div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
+    <div class="profile-card-footer"><div class="profile-status">${m.provider === "mock" ? badge("Ready", "green") : SUBSCRIPTION_PROVIDERS.includes(m.provider) ? badge(key_configured ? "Account connected" : "Sign in required", key_configured ? "green" : "orange") : badge(key_optional && !key_configured ? "Local · no key required" : key_configured ? "Key configured" : "API key missing", key_configured || key_optional ? "green" : "orange")}</div>${m.provider!=="mock"?btn(SUBSCRIPTION_PROVIDERS.includes(m.provider)?"Test subscription":"Test API","test-model",`data-id="${e(m.id)}"`):""}${savedStrategy(m)&&!m.strategy.origin?.reference?referenceButton(m):""}${btn("Groups", "profile-groups", `data-id="${e(m.id)}"`)}${btn("Configure", "edit-participant", `data-id="${e(m.id)}"`)}<button class="icon-button" data-action="delete-participant" data-id="${e(m.id)}" title="Remove profile" aria-label="Remove ${e(m.id)}">×</button></div></article>`).join("") : empty("No participants found", term ? "Try a different name, model or provider." : "Add a model provider or a built-in strategy.", term ? "" : btn("Add participant","new-participant","",true));
 }
 const defaultKeyBinding = provider => ({
   openai: "ARENA_OPENAI_KEY", anthropic: "ARENA_ANTHROPIC_KEY",
@@ -1075,7 +1091,7 @@ function providersDialog(identifier=null) {
   openDialog('Saved providers','Reuse a connection across model participants.',`
     <div class="actions">${saved.map(row=>`<button type="button" class="button" data-action="edit-provider" data-id="${e(row.spec.id)}">${e(row.spec.id)} · ${row.key_configured?'Key configured':row.key_optional?'Local':'Key needed'}</button>`).join('')}${btn('New provider','new-provider')}</div>
     <form data-form="provider"><div class="form-grid">
-    ${field('Provider name','id',spec.id||'','text','',`required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}" ${identifier?'readonly':''}`)}
+    ${field('Provider name','id',spec.id||'','text','',`required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}" ${identifier?'readonly':''}`)}
     ${selectField('Protocol','provider',[['openai-compatible','OpenAI-compatible (Groq, Ollama, etc.)'],['openai','OpenAI'],['anthropic','Anthropic'],['gemini','Google Gemini']],spec.provider||'openai-compatible')}
     ${field('Full API endpoint','endpoint',spec.endpoint||'','url','For compatible APIs, include /v1/chat/completions. Leave blank for the default OpenAI, Anthropic or Gemini endpoint.')}
     <p data-official-openai class="muted" hidden>Uses the official OpenAI API. No endpoint required.</p>
@@ -1147,7 +1163,7 @@ function workspaceMembers(id) {
   openDialog('Choose competitions',workspaceName(id),`<form data-form="workspace-members" data-id="${e(id)}">
     <label class="field">Search<input type="search" id="workspace-member-search" placeholder="Name or competition ID"></label>
     <div class="actions">${btn('Select visible','workspace-select-visible')}${btn('Clear visible','workspace-clear-visible')}</div>
-    <div class="workspace-members">${[['runs','Competitions',S.boot.runs],['drafts','Saved configurations',S.boot.drafts]].map(([kind,label,rows])=>
+    <div class="workspace-members">${[['runs','Competitions',S.boot.runs.filter(run=>!run.comparison)],['drafts','Saved configurations',S.boot.drafts]].map(([kind,label,rows])=>
       `<h3>${label}</h3>${rows.length?rows.map(row=>`<label class="workspace-member"><input type="checkbox" name="${kind}" value="${e(row.id)}" ${row.workspace_id===id?'checked':''}><span><strong>${e(title(row,kind))}</strong><small>${e(workspaceName(row.workspace_id))} · ${e(row.id)}${row.archived?' · Exported copy (excluded from statistics)':''}</small></span></label>`).join(''):'<p class="muted">None yet.</p>'}`).join('')}</div>
     <p class="muted">Selected items move here. Unchecked items currently in this workspace become unassigned.</p>
     <button type="submit" class="button primary">Save selection</button></form>`);
@@ -1164,21 +1180,21 @@ function workspacesPage() {
       const drafts=S.boot.drafts.filter(d=>d.workspace_id===w.id);
       return `<article class="panel workspace-card"><button class="card-title" data-action="open-workspace" data-id="${e(w.id)}">${e(w.name)}</button><p>${e(w.description||'')}</p><div class="workspace-card-meta">${runs.length} competitions · ${drafts.length} configurations</div><div class="actions">${btn('Open','open-workspace',`data-id="${e(w.id)}"`,true)}${btn('New benchmark','new-competition',`data-workspace="${e(w.id)}"`)}${btn('Edit','edit-workspace',`data-id="${e(w.id)}"`)}</div></article>`;
     }).join('')}</div>`+
-    `<section class="panel"><h2>Unassigned</h2><p>${S.boot.runs.filter(r=>!r.workspace_id).length} competitions have no workspace.</p>${btn('Organize existing competitions','open-workspace','data-id="unassigned"')}</section>`;
+    `<section class="panel"><h2>Unassigned</h2><p>${S.boot.runs.filter(r=>!r.workspace_id&&!r.comparison).length} competitions have no workspace.</p>${btn('Organize existing competitions','open-workspace','data-id="unassigned"')}</section>`;
   const data=S.workspaceSummary,t=data?.totals;
   const actions=btn('New benchmark','new-competition','',true)+(current?btn('Add existing competitions','workspace-members',`data-id="${e(id)}"`)+btn('Edit workspace','edit-workspace',`data-id="${e(id)}"`):'')+btn('New workspace','new-workspace')+btn('Load diagnostics','load-diagnostics');
   const title=head(current?.name||'Unassigned',current?.description||'Competition results in this workspace.',actions);
   const drafts=scoped(S.boot.drafts);
   const draftPanel=drafts.length?`<section class="panel"><h2>Ready to launch</h2>${drafts.map(d=>`<div class="workspace-draft"><div><strong>${e(d.config.name)}</strong><small>${d.config.models.length} participants</small></div><div class="actions">${btn('Edit','edit-draft',`data-id="${e(d.id)}"`)}${btn('Launch','launch',`data-id="${e(d.id)}"`,true)}</div></div>`).join('')}</section>`:'';
-  if(!scoped(S.boot.runs).length)return title+draftPanel+empty(drafts.length?'No runs yet':'No benchmarks yet',drafts.length?'Launch a saved configuration above, or create another benchmark.':'Create a benchmark here, or add an existing one.');
-  if(!data)return title+draftPanel+workspaceSkeleton('Statistics')+`<section class="panel flush"><div class="panel-head"><h2>Competitions</h2></div>${runTable(scoped(S.boot.runs))}</section>`;
+  if(!listedRuns().length)return title+draftPanel+empty(drafts.length?'No runs yet':'No benchmarks yet',drafts.length?'Launch a saved configuration above, or create another benchmark.':'Create a benchmark here, or add an existing one.');
+  if(!data)return title+draftPanel+workspaceSkeleton('Statistics')+`<section class="panel flush"><div class="panel-head"><h2>Competitions</h2></div>${runTable(listedRuns())}</section>`;
   return title+draftPanel+
     `<div class="metrics">${metric('Competitions',fmt(t.competitions),'Exported copies excluded')}${metric('Strategies',`${t.submitted+t.frozen_strategies} / ${t.sessions+t.frozen_strategies}`,`${t.frozen_strategies} frozen · ${t.invalid} invalid · ${t.attention} need attention`)}${metric('Completed fights',data.performance_pending?'Loading…':fmt(t.completed_matches),data.performance_pending?'Reading fight results':`${t.preparation_matches} preparation · ${t.failed_matches} engine failures`)}${metric('Estimated API cost',money(t.known_cost_usd),`${money(t.reserved_usd)} reserved${t.unresolved_sessions?` · ${t.unresolved_sessions} unresolved`:''}`)}</div>
     <section class="panel workspace-resources"><div class="panel-title"><h2>Model resources</h2><details class="action-menu"><summary class="button">Download CSV</summary><div>${['summary','fights','sessions','results'].map(table=>`<a class="button" href="/api/results.csv?${query({workspace:id,table})}">${table==='summary'?'Workspace scores':table==='fights'?'Match results':table==='sessions'?'Usage & conversations':'Raw strategy results'}</a>`).join('')}</div></details></div>
     ${data.models.length?table(['Participant','Size (B)','Submitted','Input / output tokens','Estimated cost','Tool calls','Preparation time'],data.models.map(m=>`<tr><td><strong>${e(m.name)}</strong><small>${e(m.model||'Built-in strategy')}</small>${raw(m.configuration,'Configuration')}</td><td>${fmt(m.model_size_billion,3)}</td><td>${m.submitted} / ${m.sessions}<small>${m.invalid} invalid</small></td><td>${fmt(m.input_tokens)} / ${fmt(m.output_tokens)}${m.unmeasured_sessions?`<small>${m.unmeasured_sessions} conversations with missing measurements</small>`:''}</td><td>${money(m.known_cost_usd)}${Number(m.reserved_usd)?`<small>${money(m.reserved_usd)} reserved</small>`:''}</td><td>${fmt(m.tool_calls)}</td><td>${fmt(m.wall_seconds/60,1)} min</td></tr>`)):'<p class="muted">No model conversations yet.</p>'}</section>
     ${data.performance_pending?workspaceSkeleton('Performance'):`<section class="panel"><div class="panel-title"><h2>Performance</h2><label class="field">Comparison group<select id="workspace-group">${data.groups.map((g,i)=>`<option value="${i}" ${i===(S.workspaceGroup||0)?'selected':''}>${g.kind==='evaluation'?'Fixed-baseline evaluation':g.kind==='progression'?'Previous-round comparison':'Tournament'} · ${workspaceStage(g.stage)} · ${e(workspaceScenario(g.scenario))} · ${g.runs.length} competition${g.runs.length===1?'':'s'} · Group ${i+1}</option>`).join('')}</select></label></div><p class="muted">Groups keep different scenarios, preparation settings and opponent pools separate. Same-model fights are excluded from tournament scores.</p><div id="workspace-performance">${workspacePerformance(data.groups[S.workspaceGroup||0]||data.groups[0])}</div></section>`}
 
-    <section class="panel flush"><div class="panel-head"><h2>Competitions</h2>${btn('New benchmark','new-competition')}</div>${runTable(scoped(S.boot.runs))}</section>
+    <section class="panel flush"><div class="panel-head"><h2>Competitions</h2>${btn('New benchmark','new-competition')}</div>${runTable(listedRuns())}</section>
     ${data.excluded.length?`<details class="panel"><summary>${data.excluded.length} competitions excluded from statistics</summary>${data.excluded.map(r=>`<p>${e(r.run)}: ${e(r.reason)}</p>`).join('')}</details>`:''}`;
 }
 function workspaceScenario(scenario) {
@@ -1395,7 +1411,7 @@ function workspacePerformance(group) {
 }
 
 function competitions() {
-  const drafts=scoped(S.boot.drafts), runs=scoped(S.boot.runs);
+  const drafts=scoped(S.boot.drafts), runs=listedRuns();
   const jobs=S.boot.jobs.filter(j=>runs.some(r=>r.id===j.run));
   return (
     head(
@@ -1488,7 +1504,7 @@ function participantDialog(identifier = null, provider = null, connection = null
     openDialog(participantName(m.id),`Saved strategy · ${m.id}`,`<form data-form="participant-name" data-id="${e(m.id)}">
       ${field("Display name","display_name",savedParticipantName(m.id),"text","Optional label for charts. Leave blank to use the participant ID.",'maxlength="80"')}
       <div class="form-footer"><button type="submit" class="button primary">Save name</button></div></form>
-      <p>${origin.reference && !origin.run ? "Fixed reference code. Adapts to the selected scenario and roster when added; unchanged during the competition. No model calls." : "Frozen code and team. No model calls; unchanged in every round. Use its original scenario."}</p><p>Source: ${e(origin.reference || origin.run)}${origin.session ? ' · '+e(origin.session) : ''}</p><p>${Object.keys(m.strategy.files).length} files</p>${origin.run ? `<a class="button" href="#${query({view:'run',run:origin.run,tab:'code',session:origin.session})}" data-action="saved-source" data-run="${e(origin.run)}" data-session="${e(origin.session)}">Inspect source</a>` : `<pre>${e(m.strategy.files['main.leek'])}</pre>`}`);
+      <p>${origin.reference && !origin.run ? "Fixed reference code. Adapts to the selected scenario and roster when added; unchanged during the competition. No model calls." : "Frozen code and team. No model calls; unchanged in every round. Use its original scenario."}</p>${savedStrategy(m)?`<p>${origin.reference?'Reference strategy: benchmarks with the same game rules can fight it outside the standings.':'Use it as a reference strategy to measure benchmarks with the same game rules against it, outside the standings.'}</p><div class="actions">${referenceButton(m)}</div>`:''}<p>Source: ${e(origin.run || origin.reference)}${origin.session ? ' · '+e(origin.session) : ''}</p><p>${Object.keys(m.strategy.files).length} files</p>${origin.run ? `<a class="button" href="#${query({view:'run',run:origin.run,tab:'code',session:origin.session})}" data-action="saved-source" data-run="${e(origin.run)}" data-session="${e(origin.session)}">Inspect source</a>` : `<pre>${e(m.strategy.files['main.leek'])}</pre>`}`);
     return;
   }
   S.editParticipant = identifier;
@@ -1497,7 +1513,7 @@ function participantDialog(identifier = null, provider = null, connection = null
   openDialog(
     identifier ? "Edit participant" : "New participant",
     "",
-    `<form data-form="participant">${!identifier && (S.boot.providers||[]).length ? selectField('Saved provider','saved_provider',[['','Custom connection'],...S.boot.providers.map(row=>[row.spec.id,row.spec.id])],connection?.id||'') : ''}<section class="form-section"><h3>Profile</h3><div class="form-grid">${field("Participant ID", "id", (connection ? "" : m.id) || "", "text", "Letters, digits and hyphens; up to 40 characters.", `required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}" ${identifier ? "readonly" : ""}`)}${field("Display name", "display_name", savedParticipantName(identifier), "text", "Optional label for charts. Leave blank to use the participant ID.", 'maxlength="80"')}${selectField(
+    `<form data-form="participant">${!identifier && (S.boot.providers||[]).length ? selectField('Saved provider','saved_provider',[['','Custom connection'],...S.boot.providers.map(row=>[row.spec.id,row.spec.id])],connection?.id||'') : ''}<section class="form-section"><h3>Profile</h3><div class="form-grid">${field("Participant ID", "id", (connection ? "" : m.id) || "", "text", "Letters, digits and hyphens; up to 40 characters.", `required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}" ${identifier ? "readonly" : ""}`)}${field("Display name", "display_name", savedParticipantName(identifier), "text", "Optional label for charts. Leave blank to use the participant ID.", 'maxlength="80"')}${selectField(
       "Provider",
       "provider",
       [
@@ -2106,8 +2122,8 @@ function competitionReferenceFields(config) {
   for(const {spec} of S.boot.participants)if(spec.strategy?.origin?.reference&&!candidates.has(spec.id))candidates.set(spec.id,spec);
   return `<details class="form-section" ${references.size?'open':''}><summary>Automatic reference evaluation${references.size?` (${references.size})`:''}</summary>
     <p class="muted">Selected references play as submissions become available in each round. These fights can be shown in results and are separate from official standings and model feedback.</p>
-    ${[...candidates].map(([id])=>`<label class="check"><input type="checkbox" name="evaluation_reference" value="${e(id)}"
-      ${references.has(id)?'checked':''}>${e(participantName(id))}</label>`).join('')||'<p>Add a saved reference under Participants → Add reference strategy.</p>'}</details>`;
+    ${[...candidates].map(([id,model])=>`<label class="check"><input type="checkbox" name="evaluation_reference" value="${e(id)}"
+      ${references.has(id)?'checked':''}><span>${e(participantName(id))}${savedStrategy(model)?`<small class="muted"> · ${e(savedStrategySource(model))}, needs the same game rules</small>`:''}</span></label>`).join('')||'<p>Add one under Participants → Add reference strategy.</p>'}</details>`;
 }
 function reusableCompetitionModels(detail) {
   const config=detail.metadata.config;
@@ -2169,8 +2185,17 @@ function competitionEditor() {
 }
 function benchmarkLearningFields(c) {
   return `<div class="form-grid">${selectField('Competition type','competition_type',[['standard','Standard improvement'],['evolutionary','Evolutionary population']],c.evolutionary?'evolutionary':'standard')}${field('Parallel model requests','parallel_requests',c.parallel_requests??1,'number','','required min="1" max="20" step="1"')}${requestOrderField(c.request_order)}${field('Simultaneous fights','parallel_fights',c.parallel_fights??2,'number','','required min="1" step="1"')}</div>
-    <div id="population-settings" ${c.evolutionary?'':'hidden'}>${field('Replacements per model per round','population_replace',c.evolutionary?.replace??1,'number','At least two repetitions must survive.','min="1" step="1"')}<label class="check"><input type="checkbox" name="population_cross_models" ${c.evolutionary?.cross_models?'checked':''}>Cross models (experimental)</label><p class="muted">The receiving model writes the child. Enabling this shares one selected parent’s code and results across models.</p></div>${improvementTrackFields(c)}${learningMetricFields(c.compare_previous_round)}`;
+    <div id="population-settings" ${c.evolutionary?'':'hidden'}>${field('Replacements per model per round','population_replace',c.evolutionary?.replace??1,'number','At least two repetitions must survive.','min="1" step="1"')}<label class="check"><input type="checkbox" name="population_cross_models" ${c.evolutionary?.cross_models?'checked':''}>Cross models (experimental)</label><p class="muted">The receiving model writes the child. Enabling this shares one selected parent’s code and results across models.</p>${selectField('Parents per replacement','population_parents',[['2','Two parents (crossover)'],['1','One parent (no crossover)']],String(c.evolutionary?.parents??2),'One parent keeps the same selection without crossover, for comparison. It cannot be combined with Cross models.')}</div>${roundOneField(c)}${improvementTrackFields(c)}${learningMetricFields(c.compare_previous_round)}`;
 }
+// Two benchmarks that start from the same strategies only differ by what happens afterwards.
+function roundOneField(c) {
+  const source=c.models.map(model=>model.initial_strategies?.[0]).find(Boolean), name=S.boot.runs.find(run=>run.id===source?.origin?.run)?.name;
+  const runs=S.boot.runs.filter(run=>run.kind==='experiment'&&!run.comparison&&!run.error);
+  return selectField('Round 1 strategies','round_one',[['','Written by each participant'],...(source?[['keep',`Keep the saved ones${name?` (from ${name})`:''}`]]:[]),
+    ...runs.map(run=>[run.id,`Copied from ${run.name} · ${date(run.created_at)}`])],S.editRoundOne??(source?'keep':''),
+    'Copying them makes both benchmarks start from the same code, and nobody pays for Round 1 again. The other benchmark needs the same game rules, participants and at least as many repetitions.');
+}
+const roundOneSource = form => {const value=form.elements.round_one.value;return value&&value!=='keep'?value:undefined;};
 function benchmarkRuleFields(c) {
   return `<div class="benchmark-rule-fields"><p class="muted">Every distinct pair plays A vs B and B vs A on the same seed. Both sides count toward standings. Use a shared roster or let each LLM build its team.</p><div class="form-grid">${selectField(
    "Team setup",
@@ -2189,6 +2214,64 @@ function benchmarkLimitFields(c) {
 function benchmarkSourceFields(c) {
   return `${c.scenario.source ? raw(c.scenario.source, "Public source and frozen snapshot") : ""}<details><summary>Refresh or replace the saved Dream team</summary>${btn("Refetch current top farmer", "preset-dream-refresh")}<p class="muted">Only this button reads the current farmer ranking and fetches four leeks of its first player. The saved preset is reused until an explicit refresh; existing competitions keep their frozen roster.</p><p class="muted">Use scripts/import_dream_team.py on a machine with access to leekwars.com, then paste its snapshot JSON here.</p><textarea id="dream-snapshot" class="mono" aria-label="Public team snapshot JSON" rows="4"></textarea>${btn("Import snapshot", "preset-dream-json")}</details>${competitionReferenceFields(c)}<details class="benchmark-import"><summary>Import a JSON configuration</summary><textarea id="import-config" class="mono" rows="6" aria-label="JSON configuration" placeholder="Paste an experiment manifest"></textarea>${btn('Apply configuration','import-config')}</details>`;
 }
+function scenarioFields(form, source) {
+  const f = new FormData(form), n = (k) => Number(f.get(k));
+  let scenario = structuredClone(source);
+  scenario.team_size = n("team_size");
+  scenario.max_turns = n("max_turns");
+  const stall = String(f.get("stall_turns") || "").trim();
+  if (stall) scenario.stall_turns = Number(stall); else delete scenario.stall_turns;
+  const participantTeams = f.get("team_mode") === "participant";
+  if (participantTeams) {
+    // Reference opponents are separate from each LLM's independently chosen build.
+    scenario = structuredClone(S.boot.participant_scenario);
+    scenario.max_turns = n("max_turns");
+    if (stall) scenario.stall_turns = Number(stall);
+    scenario.team_selection = {
+      mode: "participant",
+      require_capital: true,
+      independent_builds: true,
+      max_weapons: 4,
+      max_chips: 50,
+    };
+  } else {
+    delete scenario.team_selection;
+    if (scenario.preset === "llm-team") scenario.preset = "custom";
+  }
+  if (!participantTeams) {
+    scenario.stats_mode = f.has("realistic_stats")
+      ? "realistic-v1"
+      : "free";
+    scenario.member_stats = readStatBuilds(form);
+    scenario.entity.level = scenario.member_stats[0].level;
+    Object.assign(
+      scenario.entity,
+      scenario.stats_mode === "realistic-v1"
+        ? withComponents(
+            statsForCapital(
+              scenario.member_stats[0].level,
+              scenario.member_stats[0].capital,
+            ),
+            scenario.member_stats[0].components,
+          )
+        : scenario.member_stats[0].stats,
+    );
+    scenario.entity.weapons = scenario.member_stats[0].weapons;
+    scenario.entity.chips = scenario.member_stats[0].chips;
+  }
+  if (String(f.get("map")).trim()) scenario.map = JSON.parse(f.get("map"));
+  else delete scenario.map;
+  return scenario;
+}
+// The form spells out every rule. Rules left as they were keep the exact saved version: saved strategies are tied to it.
+function editedScenario(form) {
+  const scenario=scenarioFields(form,(S.editConfig||S.boot.default_config).scenario);
+  if(!S.savedScenario)return scenario;
+  const untouched=document.createElement('form');
+  untouched.innerHTML=benchmarkRuleFields({...S.editConfig,scenario:S.savedScenario});
+  const sorted=value=>JSON.stringify(value,(_,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.entries(item).sort(([a],[b])=>a<b?-1:1)):item);
+  return sorted(scenarioFields(untouched,S.savedScenario))===sorted(scenario)?structuredClone(S.savedScenario):scenario;
+}
 function readCompetition(form) {
   const f = new FormData(form),
     n = (k) => Number(f.get(k)),
@@ -2205,7 +2288,9 @@ function readCompetition(form) {
         .map(Number),
     real = models.some(m=>m.provider!=='mock'&&!reused.includes(m.id));
   base.name = f.get("name");
-  base.models = models;
+  const kept=new Map(base.models.map(model=>[model.id,model.initial_strategies]));
+  S.editRoundOne=f.get('round_one');
+  base.models = models.map(({initial_strategies:_,...model})=>S.editRoundOne==='keep'&&kept.get(model.id)?{...model,initial_strategies:kept.get(model.id)}:model);
   const savedReferences=new Map((base.evaluation_references||[]).map(model=>[model.id,model]));
   const evaluationReferences=f.getAll('evaluation_reference').map(id=>savedReferences.get(id)||
     S.boot.participants.find(({spec})=>spec.id===id)?.spec||id);
@@ -2220,57 +2305,15 @@ function readCompetition(form) {
   base.schema_version = 2;
   base.improvement_conditions = [f.has("control_track") ? "control" : null, f.has("feedback_track") ? "feedback" : null].filter(Boolean);
   if (f.get("competition_type") === "evolutionary") {
-    base.evolutionary = { replace: n("population_replace"), cross_models: f.has("population_cross_models") };
+    base.evolutionary = { replace: n("population_replace"), cross_models: f.has("population_cross_models"),
+      ...(n("population_parents") === 1 ? { parents: 1 } : {}) };
     base.improvement_conditions = ["feedback"];
   } else delete base.evolutionary;
   base.prompt_language = "en";
   base.seeds = array("seeds");
   base.final_seeds = base.generations !== 1 ? array("final_seeds") : [];
   base.include_mirrors = f.has("include_mirrors");
-  base.scenario.team_size = n("team_size");
-  base.scenario.max_turns = n("max_turns");
-  const stall = String(f.get("stall_turns") || "").trim();
-  if (stall) base.scenario.stall_turns = Number(stall); else delete base.scenario.stall_turns;
-  const participantTeams = f.get("team_mode") === "participant";
-  if (participantTeams) {
-    // Reference opponents are separate from each LLM's independently chosen build.
-    base.scenario = structuredClone(S.boot.participant_scenario);
-    base.scenario.max_turns = n("max_turns");
-    if (stall) base.scenario.stall_turns = Number(stall);
-    base.scenario.team_selection = {
-      mode: "participant",
-      require_capital: true,
-      independent_builds: true,
-      max_weapons: 4,
-      max_chips: 50,
-    };
-  } else {
-    delete base.scenario.team_selection;
-    if (base.scenario.preset === "llm-team") base.scenario.preset = "custom";
-  }
-  if (!participantTeams) {
-    base.scenario.stats_mode = f.has("realistic_stats")
-      ? "realistic-v1"
-      : "free";
-    base.scenario.member_stats = readStatBuilds(form);
-    base.scenario.entity.level = base.scenario.member_stats[0].level;
-    Object.assign(
-      base.scenario.entity,
-      base.scenario.stats_mode === "realistic-v1"
-        ? withComponents(
-            statsForCapital(
-              base.scenario.member_stats[0].level,
-              base.scenario.member_stats[0].capital,
-            ),
-            base.scenario.member_stats[0].components,
-          )
-        : base.scenario.member_stats[0].stats,
-    );
-    base.scenario.entity.weapons = base.scenario.member_stats[0].weapons;
-    base.scenario.entity.chips = base.scenario.member_stats[0].chips;
-  }
-  if (String(f.get("map")).trim()) base.scenario.map = JSON.parse(f.get("map"));
-  else delete base.scenario.map;
+  base.scenario = editedScenario(form);
   base.budget_per_session = {};
   for (const key of [
     "max_calls",
@@ -2378,9 +2421,13 @@ function referenceEvaluationDialog() {
   const profiles = S.boot.participants.map(row=>row.spec).filter(model=>model.strategy?.origin?.reference);
   const rounds = [...new Set(detail.sessions.filter(session=>!session.withdrawn&&session.submission&&session.validity!=='invalid')
     .map(session=>session.generation||0))].sort((a,b)=>a-b);
-  const checks = (name, rows, checked) => rows.map(([value,label])=>`<label class="check"><input type="checkbox" name="${name}" value="${e(value)}" ${checked.includes(value)?'checked':''}>${e(label)}</label>`).join('');
+  // References already used here stay available after they leave the saved profiles.
+  const used = (policy.opponents||[]).filter(row=>!profiles.some(model=>model.id===row.label));
+  const problem = model => savedStrategy(model)&&model.strategy.scenario_sha256!==policy.scenario_sha256?'Made for other game rules or another team':'';
+  const checks = (name, rows, checked) => rows.map(([value,label,note,disabled])=>`<label class="check"><input type="checkbox" name="${name}" value="${e(value)}" ${checked.includes(value)&&!disabled?'checked':''} ${disabled?'disabled':''}><span>${e(label)}${note?`<small class="muted"> · ${e(note)}</small>`:''}</span></label>`).join('');
   const official = checks('excluded',(policy.official||[]).map(id=>[id,participantName(id)]),policy.excluded||[]);
-  const opponents = checks('reference',profiles.map(model=>[model.id,participantName(model.id)]),policy.selected||[]);
+  const opponents = checks('reference',[...profiles.map(model=>[model.id,participantName(model.id),problem(model)||(savedStrategy(model)?savedStrategySource(model):''),!!problem(model)]),
+    ...used.map(row=>[row.label,participantName(row.label),'No longer in your reference strategies'])],policy.selected||[]);
   const chosenRounds = checks('round',rounds.map(round=>[round,`Round ${round+1}`]),policy.rounds||rounds);
   if (activeJobs().some(job=>job.run===S.run)) {
     openDialog('Reference strategies',detail.metadata.config.name,'<p>Stop the competition or wait for it to finish before changing reference settings.</p>'+btn('Close','close-dialog'));
@@ -2393,7 +2440,7 @@ function referenceEvaluationDialog() {
     <label class="check"><input type="checkbox" name="automatic" ${policy.automatic?'checked':''}>Automatically evaluate new submissions</label>
     <fieldset><legend>Rounds for manual evaluation</legend>${chosenRounds||'<p>No submitted model strategies yet.</p>'}</fieldset>
     <div class="form-footer">${btn('Cancel','close-dialog')}<button type="submit" class="button">Save settings</button>
-    <button type="submit" name="evaluate" value="yes" class="button primary" ${!profiles.length||!rounds.length?'disabled':''}>Save & run evaluation</button></div></form>`);
+    <button type="submit" name="evaluate" value="yes" class="button primary" ${!(profiles.some(model=>!problem(model))||used.length)||!rounds.length?'disabled':''}>Save & run evaluation</button></div></form>`);
 }
 function resumeRecoveryMarkup(detail) {
   const failed=detail.sessions.filter(s=>!s.withdrawn && !s.planned_frozen && ["provider_unavailable","generation_failed","no_submission"].includes(s.status));
@@ -2577,7 +2624,7 @@ function runHeader(d) {
     job = S.boot.jobs.find((j) => j.run === S.run),
     active = job && ["running", "stopping"].includes(job.status),
     experiment = !!d.metadata.config;
-  return `<div class="run-heading"><a class="back-link" href="#view=competitions">Back to benchmarks</a>` + head(config.name, [config.scenario?benchmarkScenarioName(config.scenario):'',config.models?countLabel(config.models.length,'participant'):'',config.replicates?countLabel(config.replicates,'repetition')+' / model':'',config.generations===null?'Until manual stop':config.generations?countLabel(config.generations,'round'):''].filter(Boolean).join(' · '), `${active ? btn("Stop", "stop-job", `data-id="${e(job.id)}"`) : experiment && !d.archived ? btn("Resume", "resume", "", true) : ""}<details class="action-menu"><summary class="button">More <svg class="menu-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div>${experiment && !d.archived ? btn("Edit participants","edit-run-participants")+btn("Reference strategies","run-reference-strategies")+btn("Execution & metrics","run-metric-collection")+btn("Chart settings","run-chart-colors")+(config.models?.some(model=>model.provider!=="mock")?btn("Recalculate costs","report-pricing"):"") : ""}${experiment&&d.sessions.some(s=>s.status==='needs_reconciliation'||s.status==='provider_unavailable')?btn('Provider recovery','billing-recovery'):''}${btn('Appearance','run-appearance-dialog')}${btn('Load diagnostics','load-diagnostics')}${experiment?btn('Engine performance','engine-performance')+btn('Copy scheduling diagnostics','copy-scheduling-diagnostics'):''}${btn("Move to workspace","move-workspace",`data-run="${e(S.run)}"`)}<a class="button" href="/api/results.csv?${query({run:S.run})}" download>Download results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"fights"})}" download>Download match results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"sessions"})}" download>Download sessions CSV</a>${experiment ? btn("Clone configuration", "clone-run") + (reusableCompetitionModels(d).length?btn("Clone with saved preparations","clone-run-reuse"):"") + btn("Export competition", "export-run") : ""}${storageMenuItem(d)}</div></details>`) +
+  return `<div class="run-heading">${d.comparison?`<a class="back-link" href="#${e(query({view:'group',id:d.comparison}))}">Back to the comparison</a>`:'<a class="back-link" href="#view=competitions">Back to benchmarks</a>'}` + head(config.name, [config.scenario?benchmarkScenarioName(config.scenario):'',config.models?countLabel(config.models.length,'participant'):'',config.replicates?countLabel(config.replicates,'repetition')+' / model':'',config.generations===null?'Until manual stop':config.generations?countLabel(config.generations,'round'):''].filter(Boolean).join(' · '), `${active ? btn(job.comparison ? "Stop all attempts" : "Stop", "stop-job", `data-id="${e(job.id)}"`) : experiment && !d.archived && !d.goal?.finished ? btn("Resume", "resume", "", true) : ""}<details class="action-menu"><summary class="button">More <svg class="menu-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div>${experiment && !d.archived ? btn("Edit participants","edit-run-participants")+btn("Reference strategies","run-reference-strategies")+btn("Execution & metrics","run-metric-collection")+btn("Chart settings","run-chart-colors")+(config.models?.some(model=>model.provider!=="mock")?btn("Recalculate costs","report-pricing"):"") : ""}${experiment&&d.sessions.some(s=>s.status==='needs_reconciliation'||s.status==='provider_unavailable')?btn('Provider recovery','billing-recovery'):''}${btn('Appearance','run-appearance-dialog')}${btn('Load diagnostics','load-diagnostics')}${experiment?btn('Engine performance','engine-performance')+btn('Copy scheduling diagnostics','copy-scheduling-diagnostics'):''}${btn("Move to workspace","move-workspace",`data-run="${e(S.run)}"`)}<a class="button" href="/api/results.csv?${query({run:S.run})}" download>Download results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"fights"})}" download>Download match results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"sessions"})}" download>Download sessions CSV</a>${experiment ? btn("Clone configuration", "clone-run") + (reusableCompetitionModels(d).length?btn("Clone with saved preparations","clone-run-reuse"):"") + btn("Export competition", "export-run") : ""}${storageMenuItem(d)}</div></details>`) +
     `<div class="toolbar run-toolbar">${job ? status(job.status === "failed" && d.report?.incomplete ? "incomplete" : job.status) : ""}${job?.mode==='retry_fights'?badge('Engine recovery · no model calls'):''}${config.models ? badge(config.models.every(m=>m.provider==="mock") ? "Built-in strategies" : "Model competition") : badge("Provided strategies")}${d.archived ? badge("Exported copy", "orange") : ""}<span class="run-id mono" title="Competition ID">${e(S.run)}</span><span class="spacer"></span><label class="check live-toggle"><input id="follow-live" type="checkbox" ${S.follow ? "checked" : ""}>Live</label>${job ? btn("Run log", "job-log", `data-id="${e(job.id)}"`) : ""}</div></div>` + (S.tab==='activity'?'':competitionActivity()) +
     `<nav class="tabs" aria-label="Competition views">${TABS.map(([key,label])=>`<button class="tab ${S.tab===key ? "active" : ""}" ${S.tab===key ? 'aria-current="page"' : ""} data-action="tab" data-tab="${key}">${label}</button>`).join("")}</nav>`;
 }
@@ -2585,7 +2632,7 @@ function configurationView(d) {
   const c = d.metadata.config;
   if (!c) return `<section class="panel"><h2>Competition configuration</h2>${raw(d.metadata,"Full configuration")}</section>`;
   const activeModels=c.models.filter(model=>!d.roster?.withdrawn.includes(model.id));
-  return `<div class="grid two"><section class="panel"><h2>Format</h2><dl class="configuration-facts"><div><dt>Rounds</dt><dd>${c.generations === null ? "Until manual stop" : c.generations || 1}</dd></div><div><dt>Competition type</dt><dd>${c.evolutionary ? `Evolutionary · ${c.evolutionary.replace} replacement(s) per model · ${c.evolutionary.cross_models ? "cross-model parents" : "same-model parents"}` : "Standard improvement"}</dd><dt>Improvement tracks</dt><dd>${improvementTrackLabel(c)}</dd></div><div><dt>Repetitions per generated model</dt><dd>${c.replicates}</dd></div><div><dt>Repetitions per fixed reference</dt><dd>${d.metadata.fixed_reference_repetitions??c.replicates}</dd></div><div><dt>Learning-progress data</dt><dd>${(d.roster?.compare_previous_round??c.compare_previous_round)?"Extra previous-round comparisons":"Standard comparisons only"}</dd></div><div><dt>Parallel model requests</dt><dd>${d.roster?.parallel_requests??c.parallel_requests??1}</dd></div><div><dt>Request scheduling preference</dt><dd>${(d.roster?.request_order??c.request_order??"models")==="models"?"Different models first":"Repetitions first"}</dd></div><div><dt>Simultaneous fights</dt><dd>${d.execution_control?.parallel_fights??d.roster?.parallel_fights??c.parallel_fights??1}</dd></div><div><dt>Team size</dt><dd>${c.scenario.team_size}</dd></div><div><dt>Maximum turns</dt><dd>${fmt(c.scenario.max_turns)}</dd></div><div><dt>Stalemate draw</dt><dd>${c.scenario.stall_turns?`After ${fmt(c.scenario.stall_turns)} turns without life change`:"Off"}${(d.roster?.scenario_changes||[]).filter(change=>'stall_turns' in change).map(change=>`<small>From Round ${change.from_generation+1}: ${change.stall_turns?`after ${fmt(change.stall_turns)} turns`:'off'}</small>`).join('')}</dd></div><div><dt>Team selection</dt><dd>${c.scenario.team_selection ? "Chosen by each model" : "Shared roster"}</dd></div></dl></section><section class="panel"><h2>Participants (${activeModels.length} active)</h2><div class="configuration-models">${activeModels.map(m=>`<div><strong>${e(m.id)}</strong><small>${e(PROVIDER_NAMES[m.provider] || m.provider)} · ${e(m.model || m.profile)}</small></div>`).join("")}</div></section></div><section class="panel"><div class="panel-title"><div><h2>Saved settings</h2><p class="muted">Scenario and budgets remain fixed. Participant and metric-collection changes are audited; historical profiles remain in the full record.</p></div>${`<a class="button" href="/api/results.csv?${query({run:S.run})}" download>Download results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"fights"})}" download>Download match results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"sessions"})}" download>Download sessions CSV</a>`}${btn("Clone configuration", "clone-run")}</div>${raw(d.metadata,"Full JSON & provenance")}</section>`;
+  return `<div class="grid two"><section class="panel"><h2>Format</h2><dl class="configuration-facts"><div><dt>Rounds</dt><dd>${c.generations === null ? "Until manual stop" : c.generations || 1}</dd></div><div><dt>Competition type</dt><dd>${c.evolutionary ? `Evolutionary · ${c.evolutionary.replace} replacement(s) per model · ${c.evolutionary.parents === 1 ? "one parent, no crossover" : c.evolutionary.cross_models ? "cross-model parents" : "same-model parents"}` : "Standard improvement"}</dd><dt>Improvement tracks</dt><dd>${improvementTrackLabel(c)}</dd></div><div><dt>Repetitions per generated model</dt><dd>${c.replicates}</dd></div><div><dt>Repetitions per fixed reference</dt><dd>${d.metadata.fixed_reference_repetitions??c.replicates}</dd></div><div><dt>Learning-progress data</dt><dd>${(d.roster?.compare_previous_round??c.compare_previous_round)?"Extra previous-round comparisons":"Standard comparisons only"}</dd></div><div><dt>Parallel model requests</dt><dd>${d.roster?.parallel_requests??c.parallel_requests??1}</dd></div><div><dt>Request scheduling preference</dt><dd>${(d.roster?.request_order??c.request_order??"models")==="models"?"Different models first":"Repetitions first"}</dd></div><div><dt>Simultaneous fights</dt><dd>${d.execution_control?.parallel_fights??d.roster?.parallel_fights??c.parallel_fights??1}</dd></div><div><dt>Team size</dt><dd>${c.scenario.team_size}</dd></div><div><dt>Maximum turns</dt><dd>${fmt(c.scenario.max_turns)}</dd></div><div><dt>Stalemate draw</dt><dd>${c.scenario.stall_turns?`After ${fmt(c.scenario.stall_turns)} turns without life change`:"Off"}${(d.roster?.scenario_changes||[]).filter(change=>'stall_turns' in change).map(change=>`<small>From Round ${change.from_generation+1}: ${change.stall_turns?`after ${fmt(change.stall_turns)} turns`:'off'}</small>`).join('')}</dd></div><div><dt>Team selection</dt><dd>${c.scenario.team_selection ? "Chosen by each model" : "Shared roster"}</dd></div></dl></section><section class="panel"><h2>Participants (${activeModels.length} active)</h2><div class="configuration-models">${activeModels.map(m=>`<div><strong>${e(m.id)}</strong><small>${e(PROVIDER_NAMES[m.provider] || m.provider)} · ${e(m.model || m.profile)}</small></div>`).join("")}</div></section></div><section class="panel"><div class="panel-title"><div><h2>Saved settings</h2><p class="muted">Scenario and budgets remain fixed. Participant and metric-collection changes are audited; historical profiles remain in the full record.</p></div>${`<a class="button" href="/api/results.csv?${query({run:S.run})}" download>Download results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"fights"})}" download>Download match results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"sessions"})}" download>Download sessions CSV</a>`}${btn("Clone configuration", "clone-run")}</div>${raw(d.metadata,"Full JSON & provenance")}</section>`;
 }
 function runModels(d) {
   const configured = d.metadata?.config?.models || [];
@@ -3328,6 +3375,8 @@ async function downloadChart(node) {
       context.push(chart.id==='results-progression'&&['reference_score','reference_gain'].includes(view.progressionMode)?'Fixed reference evaluations only':
         {competition:'Tournament',references:'Tournament + evaluation references',evaluation:'Fixed baseline',progression:'Previous-round comparison'}[view.source]);
     }
+  } else if(S.view==='group') {
+    context.push(S.group.name,S.group.groups.join(' against '));
   } else if(S.view==='workspaces') {
     const group=S.workspaceSummary?.groups[S.workspaceGroup||0];
     const run=group?.runs.length===1?group.runs[0]:null;
@@ -3497,7 +3546,9 @@ function overviewColor(model) {
     const colors=new Map(names.filter(name=>!references.has(name)).map((name,i)=>[
       name,configuredChartColor(name,specs.get(name)||catalog.get(name),S.run)||seriesColor(i),
     ]));
-    for(const [id,level] of references)colors.set(id,configuredChartColor(id,null,S.run)||REFERENCE_COLORS.get(level)||REFERENCE_COLORS.get('turret'));
+    // The green ladder is for built-in references; each saved strategy gets its own color after the models.
+    let next=colors.size;
+    for(const [id,level] of references)colors.set(id,configuredChartColor(id,null,S.run)||REFERENCE_COLORS.get(level)||(level==='saved'?seriesColor(next++):REFERENCE_COLORS.get('turret')));
     overviewPalette={matches:S.overviewMatches,detail:S.detail,settings,providers,colors,references};
   }
   return overviewPalette.colors.get(model)||seriesColor(0);
@@ -4017,6 +4068,7 @@ function summary(d, statistics = null) {
     ),
     cost = sessions.reduce((n, s) => n + Number(s.cost_spent || 0), 0);
   return `<div class="competition-overview">${indexingNotice(S.overviewIndexing)}${overviewFilters(d, data)}${d.metadata.config?.reuse_preparations?notice(`Historical preparation metrics are included for: ${d.metadata.config.reuse_preparations.models.map(participantName).join(", ")}. Their strategies were reused from ${d.metadata.config.reuse_preparations.source}.`):""}${data.scope.source==='references'?notice('This view combines tournament fights and additional fights against evaluation references. The official ranking uses tournament fights.'):''}${data.scope.source==='progression'?notice('Unscored progression diagnostic: current LLM versions face the preceding round. This includes same-model historical opponents; results do not change tournament standings or model feedback.'):''}${failures.length ? `<div class="overview-alert">${failures.length} conversation${failures.length === 1 ? "" : "s"} need attention. <button class="table-button" data-action="overview-failures">Review & retry</button> <button class="table-button" data-action="billing-recovery">Provider recovery</button></div>` : ""}
+  ${GoalProgress.card(d)}
   <div class="results-primary">${rankingPanel(data)}${progressionPanel(d,data)}</div>
   ${confrontationsPanel(data,statistics)}
   <section class="results-accounting" aria-label="Selection totals"><h2>Selection totals</h2><div class="overview-kpis"><div><span>Completed fights</span><strong>${fmt(fightCount(data.selected.filter((v) => v.match.result.status === "completed")))}</strong><small>${fmt(fightCount(data.selected.filter((v) => v.match.result.status !== "completed")))} failed</small></div><div><span>Submitted strategies</span><strong>${sessions.length ? sessions.filter((s) => s.submission || s.status === "submitted").length : d.metadata.manifest?.strategies?.filter(s=>overviewAccept(overviewIdentity(s.id),data.scope)).length ?? data.models.length}${sessions.length ? `<small> / ${sessions.length}</small>` : ""}</strong><small>${d.metadata.config ? d.metadata.config.models.filter(model=>!d.roster?.withdrawn.includes(model.id)&&(!data.scope.model||data.scope.model===model.id)).length : data.models.length} active participants</small></div><div><span>Estimated API cost</span><strong>${sessions.length ? (costUnknown ? "Unknown" : money(cost)) : "N/A"}</strong><small>Selected versions</small></div><div><span>Tokens · selected versions</span><strong>${known.length ? fmt(tokens) : real.length ? "Unknown" : "N/A"}</strong><small>${known.length ? (known.length < real.length || known.some(u=>!u.complete) ? "Partial reported usage" : "Input + output") : real.length ? "Not reported by provider" : "No measured LLM usage"}</small></div></div></section>
@@ -4978,7 +5030,7 @@ function playReplay() {
   );
 }
 function comparisonRuns() {
-  return scoped(S.boot.runs).filter(run=>!run.archived&&!run.error);
+  return listedRuns().filter(run=>!run.archived&&!run.error);
 }
 function comparisonRunName(id) {
   return chartRunName(id)||S.boot.runs.find(run=>run.id===id)?.name||id;
@@ -5015,7 +5067,7 @@ function comparePage() {
   const runs=comparisonRuns(),eligible=new Set(runs.map(run=>run.id));
   S.compareSelection=(S.compareSelection||[]).filter(id=>eligible.has(id));
   const selected=S.compareSelection;
-  return head('Compare benchmarks','Choose runs, then compare their scores against the same fixed opponents.')+
+  return head('Compare benchmarks','Choose runs, then compare their scores against the same fixed opponents.')+GroupComparison.tabs('compare')+
     `<details class="compare-picker" id="compare-picker" ${S.comparison?'':'open'}><summary><strong id="compare-selection-count">${countLabel(selected.length,'run')} selected</strong><span>Choose or change runs</span></summary><div class="compare-picker-body">
       <div id="compare-error" class="notice error" role="alert" tabindex="-1" hidden></div>
       <div class="compare-search"><input type="search" id="compare-search" aria-label="Search benchmark runs" placeholder="Find a run by name or ID" value="${e(S.compareSearch||'')}"><label>Type<select id="compare-mode" aria-label="Run type">${[['','All runs'],['api','API & subscription'],['mock','Built-in strategies'],['provided','Provided strategies']].map(([value,label])=>`<option value="${value}" ${S.compareMode===value?'selected':''}>${label}</option>`).join('')}</select></label></div>
@@ -5233,7 +5285,8 @@ document.addEventListener("click", async (event) => {
   const a = node.dataset.action;
   const busy = startBusy(node.matches('button')?node:null, {quiet:true});
   try {
-    if (a === 'participant-groups' || a === 'new-participant-group') participantGroupDialog();
+    if (Object.hasOwn(GroupComparison.ACTIONS,a)) await GroupComparison.ACTIONS[a](node);
+    else if (a === 'participant-groups' || a === 'new-participant-group') participantGroupDialog();
     else if (a === 'edit-participant-group') participantGroupDialog(node.dataset.id);
     else if (a === 'profile-groups') profileGroupsDialog(node.dataset.id);
     else if (a === 'delete-participant-group') {
@@ -5360,6 +5413,14 @@ document.addEventListener("click", async (event) => {
         if(resultElement.isConnected)resultElement.innerHTML=`<p><strong>${e(result.accepted?'API accepted the request':result.error)}</strong></p><p>${Number(result.seconds).toFixed(2)} s · Output cap ${result.output_cap} · Cost ${result.cost_usd==null?'unknown':'$'+e(result.cost_usd)}${result.mode==='tools'?' · '+(result.tool_call_returned?'Tool call received':'No tool call returned at this output cap'):''}</p><details><summary>Usage and diagnostics</summary><pre>${e(pretty(result))}</pre></details>`;
       } finally {buttons.forEach(button=>button.disabled=false);}
     } else if (a === "edit-participant") participantDialog(node.dataset.id);
+    else if (a === 'use-as-reference') {
+      const enabled=node.dataset.enabled==='yes';
+      await api('/api/participant/use-as-reference',{id:node.dataset.id,enabled},true);
+      $('#dialog').close();
+      await refreshBoot();
+      await renderRoute();
+      toast(enabled?'Reference strategy added. Benchmarks with the same game rules can now be measured against it.':'No longer a reference strategy. Benchmarks that already use it keep it.');
+    }
     else if (a === "delete-participant") {
       await api("/api/participant/delete", { id: node.dataset.id }, true);
       await refreshBoot();
@@ -5394,6 +5455,7 @@ document.addEventListener("click", async (event) => {
       S.editReuse = null;
       S.editConfig =
         a === "new-demo" ? structuredClone(S.boot.demo_config) : freshConfig();
+      S.savedScenario = null;
       navigate("editor");
       if (S.view === "editor") await renderRoute();
     } else if (
@@ -5425,6 +5487,7 @@ document.addEventListener("click", async (event) => {
           config.scenario = (await api("/api/dream-team", args, true)).scenario;
         }
         S.editConfig = config;
+        S.savedScenario = null;
         S.editReasoningOverrides = reasoningOverrides;
         await renderRoute();
       } catch (error) {
@@ -5440,6 +5503,7 @@ document.addEventListener("click", async (event) => {
       S.editDraft = d.id;
       S.benchmarkWorkspace=d.workspace_id||'';
       S.editConfig = structuredClone(d.config);
+      S.savedScenario = d.config.scenario;
       S.editReasoningOverrides = d.reasoning_overrides||{};
       const reuse=d.config.reuse_preparations;
       S.editReuse=reuse?{source:reuse.source,eligible:reuse.models}:null;
@@ -5476,6 +5540,7 @@ document.addEventListener("click", async (event) => {
       S.benchmarkOpen = new Set();
       S.benchmarkWorkspace=S.workspace==='unassigned'?'':S.workspace;
       S.editConfig = structuredClone(S.detail.metadata.config);
+      S.savedScenario = S.detail.metadata.config.scenario;
       S.editReasoningOverrides = {};
       delete S.editConfig.reuse_preparations;
       S.editReuse=null;
@@ -5489,12 +5554,13 @@ document.addEventListener("click", async (event) => {
       navigate("editor");
     } else if (a === "preview-plan") {
       const form=$("#competition-form"),config=readCompetition(form),
-        p = await api("/api/plan", { config, reasoning_overrides:competitionReasoningOverrides(form) }, true);
+        p = await api("/api/plan", { config, start_from:roundOneSource(form), reasoning_overrides:competitionReasoningOverrides(form) }, true);
       $("#plan-preview").innerHTML = planMarkup(p);
     } else if (a === "import-config") {
       const config = JSON.parse($("#import-config").value);
       await api("/api/plan", { config }, true);
       S.editConfig = config;
+      S.savedScenario = config.scenario;
       S.editReasoningOverrides = {};
       S.editReuse=config.reuse_preparations?{source:config.reuse_preparations.source,eligible:config.reuse_preparations.models}:null;
       $("#main").innerHTML = competitionEditor();
@@ -5672,10 +5738,14 @@ document.addEventListener("click", async (event) => {
       $('#dialog').close(); navigate('run',{run:node.dataset.run,tab:'code',session:node.dataset.session});
     } else if (a === 'add-reference') {
       const catalog=await api('/api/reference-strategies');
-      openDialog('Add reference strategy','Fixed weapons-only opponents',`<form data-form="reference-strategy">${selectField('Reference','reference',catalog.strategies.map(row=>[row.id,row.name]),'passive')}${field('Participant ID','id','reference-passive','text','','required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}"')}<p>Adapts to the competition scenario when added. Weapon scripts use its supplied equipment; they do not implement chip or summon tactics. These are practical baselines, not certified difficulty levels.</p>${catalog.strategies.map(row=>`<p><strong>${e(row.name)}</strong>: ${e(row.description)} ${row.source ? `<a href="${e(row.source)}" target="_blank" rel="noreferrer">Source (${e(row.license)})</a>` : ''}</p>`).join('')}<button type="submit" class="button primary">Add participant</button></form>`);
+      const saved=S.boot.participants.map(row=>row.spec).filter(model=>savedStrategy(model)&&!model.strategy.origin?.reference);
+      openDialog('Add reference strategy','Fixed opponents that make no model calls',`<section class="form-section"><h3>Your saved strategies</h3>
+        <p class="muted">${saved.length?'They keep the game rules and team they were written for.':'Open a conversation, then Conversation actions → Save as participant, to use one of your strategies here.'}</p>
+        ${saved.map(model=>`<div class="reference-choice"><span><strong>${e(participantName(model.id))}</strong><small class="muted"> · ${e(savedStrategySource(model))}</small></span>${referenceButton(model)}</div>`).join('')}</section>
+        <form data-form="reference-strategy"><section class="form-section"><h3>Built-in weapon scripts</h3>${selectField('Reference','reference',catalog.strategies.map(row=>[row.id,row.name]),'passive')}${field('Participant ID','id','reference-passive','text','','required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}"')}<p>Adapts to the competition scenario when added. Weapon scripts use its supplied equipment; they do not implement chip or summon tactics. These are practical baselines, not certified difficulty levels.</p>${catalog.strategies.map(row=>`<p><strong>${e(row.name)}</strong>: ${e(row.description)} ${row.source ? `<a href="${e(row.source)}" target="_blank" rel="noreferrer">Source (${e(row.license)})</a>` : ''}</p>`).join('')}<button type="submit" class="button primary">Add participant</button></section></form>`);
     } else if (a === "save-strategy") {
       const sid=node.dataset.session;
-      openDialog('Save strategy as participant',strategyName(sid),`<form data-form="saved-strategy" data-session="${e(sid)}">${field('Participant ID','id',sid.slice(0,30)+'-fixed','text','Frozen submitted files and team; no LLM calls. Requires the original scenario.','required pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}"')}<button type="submit" class="button primary">Save participant</button></form>`);
+      openDialog('Save strategy as participant',strategyName(sid),`<form data-form="saved-strategy" data-session="${e(sid)}">${field('Participant ID','id',sid.slice(0,30)+'-fixed','text','Frozen submitted files and team; no LLM calls. Requires the original scenario.','required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,39}"')}<label class="check"><input type="checkbox" name="reference">Also use it as a reference strategy</label><button type="submit" class="button primary">Save participant</button></form>`);
     } else if (a === "session-conversation")
       navigate("run", {
         run: S.run,
@@ -5844,7 +5914,8 @@ document.addEventListener("submit", async (event) => {
   try {
     const f = new FormData(form),
       type = form.dataset.form;
-    if(type === 'report-pricing') {
+    if(Object.hasOwn(GroupComparison.FORMS,type)) await GroupComparison.FORMS[type](form);
+    else if(type === 'report-pricing') {
       const action=submit?.value;
       await api('/api/run/report-pricing',{run:form.dataset.run,action},true);
       $('#dialog').close();
@@ -5916,8 +5987,8 @@ document.addEventListener("submit", async (event) => {
       await api('/api/participant/reference',{reference:f.get('reference'),id:f.get('id')},true);
       await refreshBoot(); $('#dialog').close(); await renderRoute(); toast('Reference participant created');
     } else if (type === 'saved-strategy') {
-      await api('/api/participant/import',{run:S.run,session:form.dataset.session,id:f.get('id')},true);
-      await refreshBoot(); $('#dialog').close(); toast('Saved strategy participant created');
+      await api('/api/participant/import',{run:S.run,session:form.dataset.session,id:f.get('id'),reference:f.has('reference')},true);
+      await refreshBoot(); $('#dialog').close(); toast(f.has('reference')?'Reference strategy created':'Saved strategy participant created');
     } else if (type === 'participant-name') {
       await api('/api/participant/name',{id:form.dataset.id,display_name:f.get('display_name')},true);
       $('#dialog').close();
@@ -5994,10 +6065,11 @@ document.addEventListener("submit", async (event) => {
       toast("Participant saved.");
     } else if (type === "competition") {
       const config = readCompetition(form), review=submit?.value==='review';
-      const saved=await api("/api/competition", { config, id: S.editDraft, workspace_id:f.get("workspace_id")||null,
+      const saved=await api("/api/competition", { config, start_from:roundOneSource(form), id: S.editDraft, workspace_id:f.get("workspace_id")||null,
         reasoning_overrides:competitionReasoningOverrides(form) }, true);
       S.editDraft=saved.id;
       S.editConfig=structuredClone(saved.config);
+      S.editRoundOne=null;
       if(S.workspace)setWorkspace(f.get('workspace_id')||'unassigned');
       await refreshBoot();
       if(review)await launchDialog(saved.id);
@@ -6391,7 +6463,7 @@ document.addEventListener("input", (event) => {
   if(n.id === "group-member-search")for(const row of $$(".group-member"))row.hidden=!row.textContent.toLowerCase().includes(n.value.toLowerCase());
   if (n.id === "run-search")
     $("#run-table").innerHTML = runTable(
-      scoped(S.boot.runs).filter((r) =>
+      listedRuns().filter((r) =>
         `${r.name} ${r.id}`.toLowerCase().includes(n.value.toLowerCase()),
       ),
     );
@@ -6479,6 +6551,7 @@ setInterval(async () => {
       S.overviewFaults=faults;S.overviewFaultRun=run;S.overviewFaultTime=Date.now();
       const chart=$('#overview-errors');if(chart)LiveDOM.replace(chart,overviewErrors(S.detail,overviewData(S.detail)));
     }
+    if(GroupComparison.VIEWS.includes(S.view))await GroupComparison.refresh();
     if (S.logJob && $("#job-log-live")) {
       const log = await api("/api/job", { id: S.logJob });
       $("#job-log-live").textContent = log.content;
@@ -6843,7 +6916,7 @@ document.addEventListener("click", (event) => {
   const table = header.closest("table"),
     index = header.cellIndex;
   const body = table.tBodies[0];
-  if (!body || !body.rows.length) return;
+  if (!body || !body.rows.length || table.matches('.group-matrix')) return;
   const value = (row) => {
     const cell = row.cells[index];
     const raw =
@@ -6882,7 +6955,7 @@ document.addEventListener("click", (event) => {
 
 const sortableObserver = new MutationObserver(() => {
   for (const table of document.querySelectorAll(
-    "#main table:not(.overview-matrix):not(.compare-scores)",
+    "#main table:not(.overview-matrix):not(.compare-scores):not(.group-matrix)",
   )) {
     const rows = [...(table.tBodies[0]?.rows || [])];
     for (const header of table.querySelectorAll("thead th")) {
