@@ -39,7 +39,7 @@ def load_config(path: Path) -> dict:
 def validate_config(value: dict) -> dict:
     required = {"schema_version", "name", "models", "replicates", "budget_per_session",
                 "spending", "seeds", "scenario", "include_mirrors"}
-    optional = {"generations", "improvement_conditions", "prompt_language", "final_seeds", "parallel_requests", "parallel_fights", "request_order", "compare_previous_round", "evolutionary", "reuse_preparations", "evaluation_references"}
+    optional = {"generations", "improvement_conditions", "prompt_language", "final_seeds", "parallel_requests", "parallel_fights", "request_order", "compare_previous_round", "evolutionary", "reuse_preparations", "evaluation_references", "goal"}
     if (not isinstance(value, dict) or not required <= set(value) or set(value) - required - optional or
             type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2)):
         raise ArenaError("Unsupported offline experiment schema")
@@ -80,17 +80,20 @@ def validate_config(value: dict) -> dict:
                 not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}", model["id"]) or model["id"] in ids):
             raise ArenaError("Invalid or duplicate model ID")
         ids.add(model["id"])
+        if "initial_strategies" in model and model.get("profile") != "saved-strategy":
+            from .saved_strategy import validate_initial
+            validate_initial(model, value["replicates"], value["scenario"])
         if model["provider"] == "mock":
             if model.get("profile") == "saved-strategy":
                 from .saved_strategy import validate as validate_saved
                 validate_saved(model, value["scenario"])
                 continue
-            if set(model) != {"id", "provider", "profile"} or model["profile"] not in PROFILES:
+            if set(model) - {"initial_strategies"} != {"id", "provider", "profile"} or model["profile"] not in PROFILES:
                 raise ArenaError("Invalid mock profile")
         else:
             fields = {"id", "provider", "model", "api_key_env", "pricing"}
             if (model["provider"] not in {"openai", "openai-compatible", "anthropic", "gemini", *SUBSCRIPTIONS} or not fields <= set(model)
-                    or set(model) - fields - {"endpoint", "parameters", "timeout_seconds", "inactivity_timeout_seconds", "max_retries", "max_input_tokens_per_call", "max_output_tokens", "model_size_billion"}):
+                    or set(model) - fields - {"endpoint", "parameters", "timeout_seconds", "inactivity_timeout_seconds", "max_retries", "max_input_tokens_per_call", "max_output_tokens", "model_size_billion", "initial_strategies"}):
                 raise ArenaError("Invalid API model configuration")
             if 'model_size_billion' in model:
                 import math
@@ -198,7 +201,12 @@ def validate_config(value: dict) -> dict:
         from .population import validate
         validate(value)
     if 'reuse_preparations' in value:
-        from .preparation_reuse import validate
+        from .preparation_reuse import validate, model_ids as reused_ids
+        validate(value)
+        if any(model['id'] in reused_ids(value) and 'initial_strategies' in model for model in models):
+            raise ArenaError('A participant cannot reuse preparations and start from existing strategies at the same time')
+    if 'goal' in value:
+        from .goal import validate
         validate(value)
     references=value.get('evaluation_references', [])
     if not isinstance(references, list):
@@ -235,9 +243,19 @@ def plan(config: dict) -> dict:
     reused = model_ids(config)
     paid = [m for m in config["models"] if m["provider"] != "mock" and m["id"] not in reused]
     reused_sessions = len(reused)*config['replicates']*(1 + tracks*((config.get('generations', 1) or 1)-1))
+    # Conversations a model really holds: frozen, reused and provided strategies need none.
+    writers = [m for m in config['models'] if m.get('profile') != 'saved-strategy' and m['id'] not in reused]
+    provided = sum(len(m.get('initial_strategies', [])) for m in writers)
+    per_round = config['evolutionary']['replace'] if config.get('evolutionary') else config['replicates'] * tracks
+    conversations = (None if config.get('generations', 1) is None else
+                     len(writers)*(config['replicates'] + per_round*(config.get('generations', 1)-1)) - provided)
+    goal = config.get('goal')
+    goal_matches = (2*config['generations']*(goal['confirmation_seeds']['count'] + goal['held_out_seeds']['count']*len(goal['held_out']))
+                    if goal else 0)
     learned=sum(model['provider']!='mock' for model in config['models'])*config['replicates']
     previous_matches=(None if config.get('generations',1) is None else 2*tracks*tracks*learned*learned*max(0,config.get('generations',1)-2)*len(config.get('final_seeds',[]))) if config.get('compare_previous_round') and learned else 0
-    return {"previous_comparison_matches":previous_matches, "parallel_requests":config.get("_parallel_requests",config.get("parallel_requests",1)), "request_order":config.get("_request_order",config.get("request_order","models")), "parallel_fights":config.get("_parallel_fights",config.get("parallel_fights",1)), "sessions": planned_sessions, "generation": None if config.get("generations", 1) is None else config.get("generations", 1) - 1,
+    return {"model_conversations":conversations, "provided_initial_strategies":provided, "max_goal_matches":goal_matches,
+            "previous_comparison_matches":previous_matches, "parallel_requests":config.get("_parallel_requests",config.get("parallel_requests",1)), "request_order":config.get("_request_order",config.get("request_order","models")), "parallel_fights":config.get("_parallel_fights",config.get("parallel_fights",1)), "sessions": planned_sessions, "generation": None if config.get("generations", 1) is None else config.get("generations", 1) - 1,
             "provider": "mixed" if paid or reused else "mock", "simulated": not paid and not reused,
             "paid_calls": bool(paid), "fresh_api_models":[m['id'] for m in paid],
             "reused_models": sorted(reused), "reused_sessions":reused_sessions,
@@ -824,9 +842,10 @@ def run_session(sid, model, config, out, journal, engine, interrupt=None):
         if "submission" in state and submission(directory / "submission", state["submission"]["entrypoint"]) != state["submission"]:
             raise ArenaError("Archived session submission changed")
         return
-    if model.get("profile") == "saved-strategy" and model.get("provider") == "mock":
-        from .saved_strategy import restore
-        restore(model, tools, state, sid, journal, config["scenario"])
+    from .saved_strategy import restore, starting
+    frozen = starting(model, state)
+    if frozen is not None:
+        restore(frozen, tools, state, sid, journal, config["scenario"], permanent=frozen is model)
         return
     verify_workspace(state, tools)
     budget = config["budget_per_session"]
@@ -1168,7 +1187,12 @@ def run(config: dict, out: Path, resume=False, interrupt=None, prepare_only=Fals
             summary['reserved_usd'] = None if any(state.get('reservation_unbounded') for state in initial_resources) else str(sum(amount(state.get('money_reserved','0')) for state in initial_resources))
             summary['cost_usd'] = None if any(state['status']=='needs_reconciliation' or amount(state.get('money_reserved','0'))>0 for state in initial_resources) else summary['known_cost_subtotal_usd']
             write_json(out / "report.json", summary)
-            if config.get("generations", 1) != 1 and not summary["incomplete"] and not summary["unresolved_sessions"]:
+            goal = None
+            if config.get("goal") and not summary["incomplete"] and not summary["unresolved_sessions"]:
+                from .goal import check
+                goal = summary["goal"] = check(engine, config, out, journal, 0)
+                summary["incomplete"] = goal["incomplete"]
+            if config.get("generations", 1) != 1 and not summary["incomplete"] and not summary["unresolved_sessions"] and not (goal or {}).get("reached"):
                 from .evolution import run_evolution
                 summary["evolution"] = run_evolution(config, out, journal, engine, entrants, interrupt, retry_session=retry_session, allow_extend=allow_extend)
                 summary["generation"] = max((s.get("generation", 0) for s in journal.metadata().values()), default=0)
@@ -1187,6 +1211,10 @@ def run(config: dict, out: Path, resume=False, interrupt=None, prepare_only=Fals
                 summary["assessment_failures"] = sum("submission" in s and s.get("validity") not in {"valid", "invalid"}
                                                     for s in final_states.values())
                 summary["incomplete"] = summary["evolution"]["incomplete"]
+                if goal:
+                    from .goal import load
+                    summary["goal"] = load(out)
+                    summary["incomplete"] = summary["incomplete"] or summary["goal"]["incomplete"]
                 summary["known_cost_subtotal_usd"] = summary["evolution"]["known_cost_subtotal_usd"]
                 summary["reserved_usd"] = summary["evolution"]["reserved_usd"]
                 summary.update(token_totals(config, final_states))

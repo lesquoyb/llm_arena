@@ -28,7 +28,8 @@ An experiment generates strategies. A [tournament manifest](#source-only-tournam
 | `compare_previous_round` | Boolean, default false; extra unscored comparisons from Round 3 |
 | `evaluation_references` | Validated saved-reference participant objects for additional engine-only evaluations |
 | `reuse_preparations` | Frozen preparation bindings; generate through the clone/reuse workflow |
-| `evolutionary` | Optional population-mode configuration; changes selection and ancestry |
+| `evolutionary` | Optional population-mode configuration; changes selection and ancestry. `replace` and `cross_models` are required; `parents: 1` keeps the same selection but gives each new strategy a single parent (default 2) |
+| `goal` | Optional; one participant improves an existing strategy until it beats a frozen opponent. Written by [`arena compare chase`](group-comparison.md#how-long-to-beat) |
 | `prompt_language` | `en` or legacy `fr`; current prompt templates are English |
 
 Preparation seed **17** is reserved and rejected in evaluation seed lists. `seeds` and `final_seeds` may overlap. This compares versions on the same maps; it is not a held-out-map test. Otherwise choose disjoint lists. A configured provider model seed is unrelated to these combat seeds.
@@ -56,6 +57,7 @@ Real model profiles require `id`, `provider`, `model`, `api_key_env` and `pricin
 | `timeout_seconds` | Transport timeout, default 60; 1-3600 seconds |
 | `inactivity_timeout_seconds` | No-output watchdog, default 300; actual text/reasoning/tool output resets it |
 | `max_retries` | Transport retries, 0-3; separate from conversation and engine retry policies |
+| `initial_strategies` | One frozen strategy per repetition, submitted as Round 1 without a model call; also accepted by mock participants. Written by [`experiment start-from`](group-comparison.md#give-both-groups-the-same-round-1) |
 | `model_size_billion` | Positive total parameter count in billions; analytical metadata, not a request field |
 
 `openai`, `openai-compatible`, `anthropic`, `gemini`, `claude-code` and `codex` have different parameter contracts. The full request, requested effort and provider receipts are retained. Catalog availability does not prove tool support. See [providers](providers.md) for endpoint examples, local servers, subscription permissions, token accounting and reasoning settings.
@@ -108,7 +110,9 @@ Weapon loadouts use the catalog's runtime `item` IDs; chip loadouts use catalog 
 
 This is one strategy entry, not a complete manifest. Source paths are relative to the manifest. Each folder contains `main.leek` or its declared entrypoint, optional `.leek` includes and an optional validated `team.json`.
 
-With N strategies and S seeds the ranked schedule has `N * (N - 1) * S` fights. Mirrors add `N * S`. Reference evaluations and additional round comparisons are extra work; use the planner for a complete experiment.
+Optional `pairs`, for example `[["champion-a", "rush"], ["champion-b", "rush"]]`, limits the schedule to those match-ups. Each pair is still played on both sides for every seed.
+
+Without `pairs`, N strategies and S seeds give `N * (N - 1) * S` ranked fights. Mirrors add `N * S`. Reference evaluations and additional round comparisons are extra work; use the planner for a complete experiment.
 
 ## Saved settings and run identity
 

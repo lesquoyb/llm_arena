@@ -477,6 +477,14 @@ async function main() {
     assert.deepEqual(plannedPopulation.request().postDataJSON().config.evolutionary,
       { replace: 1, cross_models: false });
     await page.getByText("New descendants per round (after Round 1)").waitFor();
+    await page.getByLabel("Parents per replacement").selectOption("1");
+    const singleParentPlan = page.waitForResponse(response =>
+      response.url().endsWith("/api/plan") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Calculate schedule", exact: true }).click();
+    const plannedSingleParent = await singleParentPlan;
+    assert(plannedSingleParent.ok(), JSON.stringify(await plannedSingleParent.json()));
+    assert.deepEqual(plannedSingleParent.request().postDataJSON().config.evolutionary,
+      { replace: 1, cross_models: false, parents: 1 });
     if (process.env.ARENA_UI_FOCUS === "population") {
       assert.deepEqual(errors, []);
       console.log("Browser checks passed: evolutionary competition configuration and schedule.");

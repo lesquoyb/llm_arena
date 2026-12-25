@@ -38,7 +38,7 @@ These tools distinguish capital allocations from final stats. Draft validation m
 
 Feedback sessions additionally have `list_past_fights` and `read_past_fight`. Omitting `round` lists the previous round; `available_rounds` identifies older accessible ancestors. Sections include `overview`, `teams`, `actions`, `turns` and `logs`. Public team builds are visible; opposing source and opposing debug logs are not. Mirrors and reference evaluations are excluded from tournament feedback. Initial and control sessions cannot obtain those results through a forged tool call.
 
-Evolutionary crossover exposes the declared two parents through its modified source/result contracts. Calibration uses training and previous-version records and hides validation/audit data. These are separate treatments. [Round feedback](round-feedback.md) describes the scope and inherited files.
+Evolutionary crossover exposes the declared two parents through its modified source/result contracts; with `parents: 1`, only the selected parent is exposed. Calibration uses training and previous-version records and hides validation/audit data. These are separate treatments. [Round feedback](round-feedback.md) describes the scope and inherited files.
 
 ## Pagination
 

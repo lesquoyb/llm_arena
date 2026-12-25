@@ -54,7 +54,7 @@ The standard format creates the selected `control` and/or `feedback` tracks from
 
 Each new round gets a fresh history and the previous frozen source files, including `team.json` where present. Earlier assistant messages and tool results are not resent. Both tracks can explicitly read their own earlier submissions. Feedback sessions can additionally read earlier tournament results within their own ancestry; the default is the previous round. Opponent source and private logs are excluded. [Round context](round-feedback.md) specifies that boundary.
 
-Evolutionary population mode has a different transition: select survivors on a common panel, then generate replacements from two parents. Descendants share ancestry and are not independent repetitions. Keep these results separate from the paired feedback experiment.
+Evolutionary population mode has a different transition: select survivors on a common panel, then generate replacements from two parents, or from one with `parents: 1`. Descendants share ancestry and are not independent repetitions. Keep these results separate from the paired feedback experiment.
 
 ## Engine process model
 

@@ -317,7 +317,7 @@ def make_scenario(config: dict, entries: list[str], seed: int, teams=None) -> di
 
 def load_manifest(path: Path) -> dict:
     value = read_json(path)
-    if not isinstance(value, dict) or set(value) - {"name", "seeds", "include_mirrors", "scenario", "strategies"}:
+    if not isinstance(value, dict) or set(value) - {"name", "seeds", "include_mirrors", "scenario", "strategies", "pairs"}:
         raise ArenaError("Invalid tournament manifest fields")
     seeds = value.get("seeds", [])
     if not seeds or len(seeds) != len(set(seeds)):
@@ -338,7 +338,39 @@ def load_manifest(path: Path) -> dict:
         ids.add(name)
         s["path"] = str((path.parent / s["path"]).absolute())
         s["submission"] = submission(Path(s["path"]), s.get("entrypoint", "main.leek"))
+    if "pairs" in value:
+        pairs = value["pairs"]
+        if (not isinstance(pairs, list) or not pairs
+                or any(not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]
+                       or not set(pair) <= ids for pair in pairs)
+                or len({frozenset(pair) for pair in pairs}) != len(pairs)):
+            raise ArenaError("pairs must list distinct pairs of different strategy IDs from this manifest")
     return value
+
+
+def parse_seeds(text: str) -> list[int]:
+    """Seeds typed on a command line: 1001,1002 or 1001-1020."""
+    seeds = []
+    try:
+        for part in text.split(","):
+            first, separator, last = part.strip().partition("-")
+            seeds.extend(range(int(first), int(last) + 1) if separator else [int(first)])
+    except ValueError:
+        raise ArenaError("Seeds must look like 1001,1002 or 1001-1020") from None
+    if not seeds or len(set(seeds)) != len(seeds):
+        raise ArenaError("Seeds must be distinct and not empty")
+    return seeds
+
+
+def seed_range(value: dict, name: str, offset: int = 0) -> list[int]:
+    """Expand {"first": n, "count": c}. A positive offset moves to the next block of c seeds."""
+    if not isinstance(value, dict) or set(value) != {"first", "count"}:
+        raise ArenaError(f"{name} needs first and count")
+    integer(value["count"], 1, 100_000, name + ".count")
+    integer(value["first"], 18, 2**31 - 1, name + ".first")
+    first = value["first"] + offset * value["count"]
+    integer(first + value["count"] - 1, 18, 2**31 - 1, name)
+    return list(range(first, first + value["count"]))
 
 
 def verify_source_files(source, expected, hasher=file_hash, track_directory=None):

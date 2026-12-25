@@ -432,8 +432,10 @@ class Store(Workspaces):
             from arena.preparation_reuse import model_ids, validate
             validate(result)
             reused = model_ids(result)
-        result['models'] = [for_scenario(model if model['id'] in reused else catalog.get(model['id'], model),
-                                         result['scenario']) for model in result['models']]
+        # Existing starting strategies belong to the competition, not to the saved profile.
+        result['models'] = [{**for_scenario(model if model['id'] in reused else catalog.get(model['id'], model),
+                                            result['scenario']),
+                             **{key: model[key] for key in ('initial_strategies',) if key in model}} for model in result['models']]
         if reused and bind_reuse_source:
             source = self.run_path(result['reuse_preparations']['source'])
             from arena.roster import effective, snapshot

@@ -93,6 +93,63 @@ class PopulationTests(unittest.TestCase):
             self.assertEqual(resumed['model_calls'], report['model_calls'])
             self.assertEqual(resumed['evolution']['selections'], decisions)
 
+    def test_single_parent_setting(self):
+        c = config()
+        c['evolutionary']['parents'] = 1
+        validate_config(c)
+        c['evolutionary']['parents'] = 3
+        with self.assertRaisesRegex(ArenaError, 'parents per replacement'):
+            validate_config(c)
+        c['models'].append({**c['models'][0], 'id': 'other'})
+        c['evolutionary'].update(parents=1, cross_models=True)
+        with self.assertRaisesRegex(ArenaError, 'needs two parents'):
+            validate_config(c)
+
+    @unittest.skipUnless((ROOT/'.arena/engine.json').exists(), 'Build engine')
+    def test_single_parent_children_see_one_parent_and_the_same_task(self):
+        def children(parents):
+            c = config()
+            c['generations'] = 2
+            c['evolutionary']['parents'] = parents
+            with scratch_directory() as directory:
+                out = directory/'run'
+                with contextlib.redirect_stdout(io.StringIO()):
+                    report = run(c, out)
+                self.assertFalse(report['incomplete'])
+                journal = Journal(out)
+                try:
+                    states = [s for s in journal.states().values() if s.get('replaces')]
+                finally:
+                    journal.db.close()
+                self.assertEqual(len(states), 1)
+                child = states[0]
+                sources = OwnSubmissions(out, child)
+                return child, sources.versions(), sources, access_for(out, child).call('list_past_fights', {'limit': 100}), \
+                    sources.call('read_submitted_file', {'round': 1, 'parent': 1, 'path': 'main.leek'}), \
+                    self.refused(sources, 2)
+        single, versions, _, fights, source, refused = children(1)
+        self.assertEqual(len(single['parents']), 1)
+        self.assertEqual([row['session'] for row in versions], single['parents'])
+        self.assertNotIn(single['replaces'], single['parents'])
+        self.assertTrue(source['content'])
+        self.assertTrue(refused)
+        self.assertEqual({row['own_submission']['parent'] for row in fights['matches']}, {1})
+        double, _, _, _, _, refused = children(2)
+        self.assertFalse(refused)
+        first, second = single['history'][0], double['history'][0]
+        self.assertEqual(len(first['selected_parent']), 1)
+        self.assertNotIn('crossover_parents', first)
+        self.assertNotIn('parent=2', first['content'])
+        # Everything after the task paragraph is identical, so only crossover differs.
+        self.assertEqual(first['content'].split('Parent material is evidence')[1], second['content'].split('Parent material is evidence')[1])
+
+    def refused(self, sources, parent):
+        try:
+            sources.call('read_submitted_file', {'round': 1, 'parent': parent, 'path': 'main.leek'})
+        except ArenaError:
+            return True
+        return False
+
     @unittest.skipUnless((ROOT/'.arena/engine.json').exists(), 'Build engine')
     def test_cross_model_children_can_read_foreign_parent_but_not_other_sources(self):
         c = config()
