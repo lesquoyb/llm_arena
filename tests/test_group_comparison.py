@@ -243,9 +243,19 @@ class ComparisonTests(unittest.TestCase):
                 write_json(directory/'spec.json', value)
                 return group_comparison.load_spec(directory/'spec.json')
             self.assertEqual(Path(load(lambda v: None)['groups']['a'][0]), (directory/'r1').resolve())
+            named = load(lambda v: v.update(groups={'avec croisement': ['r1'], '2 parents (Opus)': ['r2']}))
+            self.assertEqual(list(named['groups']), ['avec croisement', '2 parents (Opus)'])
+            # The web interface passes an object and the content of a saved strategy.
+            scenario = read_json(ROOT/'configs/offline-complete.json')['scenario']
+            opponent = {'id': 'rush', 'strategy': frozen(RUSH, scenario)}
+            evaluation = {'opponents': [opponent], 'seeds': {'first': 300, 'count': 1}}
+            self.assertEqual(group_comparison.load_spec({**base, 'evaluation': evaluation})['evaluation'], evaluation)
             for message, change in (
                     ('exactly two', lambda v: v['groups'].update(c=['r3'])),
                     ('one group', lambda v: v['groups'].update(b=['r1'])),
+                    ('exactly two', lambda v: v.update(groups={'a|b': ['r1'], 'b': ['r2']})),
+                    ('source path or a saved strategy', lambda v: v.update(evaluation={**evaluation, 'opponents': [{**opponent, 'path': 'x'}]})),
+                    ('distinct', lambda v: v.update(evaluation={**evaluation, 'opponents': [opponent, opponent]})),
                     ('same size', lambda v: (v.update(paired=True), v['groups'].update(b=['r2', 'r3']))),
                     ('first and count', lambda v: v.update(pool_seeds=[1])),
                     ('neutral id', lambda v: v.update(chase={'model': {'id': 'loser'}, 'max_conversations': 1, 'practice': 1, 'held_out': 1,

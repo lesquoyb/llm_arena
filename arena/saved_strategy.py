@@ -32,6 +32,16 @@ def validate(model, scenario=None):
     return value
 
 
+def write(value, directory):
+    """Write a frozen strategy as source files and check its fingerprint."""
+    for name,content in value['files'].items():
+        path=local_path(directory,name)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(content,encoding='utf-8',newline='')
+    if submission(directory,value['submission']['entrypoint']) != value['submission']:
+        raise ArenaError('Restored strategy differs from frozen submission')
+
+
 def validate_initial(model, replicates, scenario):
     """Existing strategies that replace a generating model's Round 1 conversations."""
     values=model['initial_strategies']
@@ -58,12 +68,7 @@ def restore(model, tools, state, sid, journal, original_scenario=None, *, perman
     existing=workspace_files(tools.workspace)
     if any(value['submission']['files'].get(name)!=sha for name,sha in existing.items()):
         raise ArenaError('Saved strategy workspace was changed')
-    for name,content in value['files'].items():
-        path=local_path(tools.workspace,name)
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_text(content,encoding='utf-8',newline='')
-    if submission(tools.workspace,value['submission']['entrypoint']) != value['submission']:
-        raise ArenaError('Restored strategy differs from frozen submission')
+    write(value,tools.workspace)
     state['workspace_files']=workspace_files(tools.workspace)
     result=tools.call('submit',{'entrypoint':value['submission']['entrypoint']},'call-0-tool-0')
     if 'submission' not in result:

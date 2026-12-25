@@ -4,6 +4,8 @@
 
 `arena compare` answers one question: did the competitions of one group produce better strategies than those of another group? A typical use is several evolutionary competitions with crossover against several standard ones. One competition is one observation, whatever its number of fights.
 
+The [local interface](ui.md#compare-two-groups-of-benchmarks) does all of this under **Compare > Two groups of benchmarks**. This page describes the command line and defines the results, which are the same in both.
+
 The comparison has four stages. Only `chase --run` can call a model.
 
 | Stage | What it does |
@@ -21,7 +23,7 @@ python -m arena compare chase runs/crossover-comparison --run --parallel 4
 python -m arena compare report runs/crossover-comparison
 ```
 
-`fight` and `chase --run` resume when the same command is repeated. `chase` without `--run` writes the configurations and shows the maximum number of conversations. Open the chases like other competitions with `python -m arena ui --runs runs/crossover-comparison/chases`.
+`fight` and `chase --run` resume when the same command is repeated. `chase` without `--run` writes the configurations and shows the maximum number of conversations. The interface also lists comparisons prepared on the command line, as long as they are inside its run directory.
 
 ## Specification
 
@@ -54,15 +56,15 @@ Paths are relative to the JSON file.
 
 | Field | Meaning |
 | --- | --- |
-| `groups` | Two named lists of finished competitions with the same scenario. A positive lead or difference favors the first group |
+| `groups` | Two named lists of finished competitions with the same scenario. A name has up to 40 characters, starts with a letter or a digit and has no vertical bar. A positive lead or difference favors the first group |
 | `paired` | Optional, default false. True when both lists follow the same order and each pair shares its Round 1 strategies |
 | `through_round` | Optional object, for example `{"with": 5, "without": 3}`. Ignores later rounds |
 | `pool_seeds`, `duel_seeds` | Each seed is played on both sides, so 500 seeds give 1,000 fights per duel |
 | `draw_margin` | Default 0.05: a duel from 45% to 55% is a draw |
-| `evaluation` | Optional source folders that never played in the compared competitions |
+| `evaluation` | Optional opponents that never played in the compared competitions: a source folder in `path`, or the `strategy` object of a [saved participant](configuration.md#participant-objects) |
 | `chase.model` | One [participant](configuration.md#participant-objects) with the neutral ID `chaser`. A paid model also needs `chase.spending` with `allow_paid_calls: true`; its total ceiling applies to each chase separately |
 | `chase.win_score`, `chase.max_loss` | Defaults 0.55 and 0.03 |
-| `chase.practice`, `chase.held_out` | Number of pool strategies the chaser can study, and number it never meets |
+| `chase.practice`, `chase.held_out` | Number of pool strategies the chaser can study, and number it never meets. By default up to 6 and up to 30, half from each group, depending on the size of the pool |
 | `chase.budget_per_session`, `chase.parallel_fights`, `chase.sampling_seed` | Optional; defaults are no limit, 2 and 1 |
 
 ## Definitions
@@ -88,7 +90,7 @@ A version succeeds when both conditions hold:
 
 The chase stops at the first success or after `max_conversations`. The prompt states both conditions and the scores measured against the target. It never lists held-out opponents or their results.
 
-The lead is the number of conversations with a sign: positive if the winner came from the first group, zero for a draw. A failed chase keeps its whole cost and counts as the maximum in the mean lead, so the real gap is larger. `conversations_per_win` divides all conversations, failures included, by the number of successes. The interval of the mean lead resamples champions, because duels of the same champion are not independent.
+The lead is the number of conversations with a sign: positive if the winner came from the first group, zero for a draw. A failed chase keeps its whole cost and counts as the maximum in the mean lead, although more conversations would have been needed. `conversations_per_win` divides all conversations, failures included, by the number of successes. The interval of the mean lead resamples champions, because duels of the same champion are not independent.
 
 This number mixes strength and predictability: a strong strategy that always acts the same way can be easy to counter. Read it with the Elo and the evaluation score.
 

@@ -414,6 +414,14 @@ class Store(Workspaces):
             write_json(self.state / "participants.json", [m for m in self.catalog() if m["id"] != identifier])
         return {"deleted": identifier}
 
+    def starting_from(self, config, source=None):
+        """Use the Round 1 strategies of another competition instead of new conversations."""
+        if not source:
+            return config
+        from arena.extraction import start_from
+        models = [{key: value for key, value in model.items() if key != 'initial_strategies'} for model in config['models']]
+        return start_from(self.resolve_models({**config, 'models': models}, bind_reuse_source=False), self.run_path(source))
+
     def resolve_models(self, config, reasoning_overrides=None, *, bind_reuse_source=True):
         result = copy.deepcopy(config)
         catalog = {model['id']: model for model in self.catalog()}
@@ -510,6 +518,27 @@ class Store(Workspaces):
         if not (root / "experiment.json").is_file():
             raise ArenaError("Competition not found")
         return root
+
+    def comparison_path(self, identifier):
+        root = safe_path(self.runs, identifier)
+        if not (root / "comparison.json").is_file():
+            raise ArenaError("Comparison not found")
+        return root
+
+    def comparison_paths(self):
+        for base, dirs, files in os.walk(self.runs, followlinks=False):
+            directory = Path(base)
+            dirs[:] = [d for d in dirs if not is_link(directory / d) and not d.startswith(".")]
+            if "comparison.json" in files:
+                yield directory
+            if "comparison.json" in files or "experiment.json" in files:
+                dirs[:] = []
+
+    def owner(self, path):
+        """The group comparison that created this tournament or chase, if any."""
+        if len(path.relative_to(self.runs).parts) < 3 or not (path.parents[1] / "comparison.json").is_file():
+            return None
+        return path.parents[1].relative_to(self.runs).as_posix()
 
     def run_paths(self):
         for base, dirs, files in os.walk(self.runs, followlinks=False):
@@ -639,7 +668,7 @@ class Store(Workspaces):
 
     @measure('listing')
     def listing(self):
-        rows = [self._listing_row(path, path.relative_to(self.runs).as_posix()) for path in self.run_paths()]
+        rows = [{**self._listing_row(path, path.relative_to(self.runs).as_posix()), "comparison": self.owner(path)} for path in self.run_paths()]
         memberships=self.workspace_index()['runs']
         return sorted([{**row,'workspace_id':memberships.get(row['id'])} for row in rows], key=lambda r: r.get("created_at", 0), reverse=True)
 
@@ -655,7 +684,7 @@ class Store(Workspaces):
                     event_id = connection.execute('SELECT coalesce(max(id),0) FROM events'+('' if include_events else " WHERE kind='participants_updated'")).fetchone()[0]
         files = [root/'report.json', root/'analysis.json'] if include_records and include_reports else [root/'experiment.json']
         from arena.reference_evaluation import SETTINGS
-        files.extend((root/SETTINGS,root/REPORT_PRICING))
+        files.extend((root/SETTINGS,root/REPORT_PRICING,root/'goal.json'))
         stamps=[]
         for path in files:
             try:stat=path.stat()
@@ -780,8 +809,9 @@ class Store(Workspaces):
         sessions.sort(key=lambda s:(s.get('model',''),s.get('replicate',0),s.get('generation',0),s.get('condition','')))
         report=self.json(root / "report.json", {})
         from arena.reference_evaluation import settings, reference_model, opponent_id
+        from arena.goal import RESULT
         policy = settings(root)
-        return {"id": identifier, "revision": self.revision(root) if include_revision else None, "metadata": metadata, "roster":{key:value for key,value in roster.items() if key!='models'} if roster else None, "report": report, "report_sha256": digest(report),
+        return {"goal": self.json(root / RESULT), "comparison": self.owner(root), "id": identifier, "revision": self.revision(root) if include_revision else None, "metadata": metadata, "roster":{key:value for key,value in roster.items() if key!='models'} if roster else None, "report": report, "report_sha256": digest(report),
                 "report_pricing": self.json(root/REPORT_PRICING, {}),
                 "reference_evaluation": {"selected": [m['id'] for m in policy.get('models', [])], 'automatic':bool(policy.get('automatic')),
                                          "opponents": [{"id": opponent_id(m), "label": m['id'],

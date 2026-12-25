@@ -17,6 +17,17 @@ jobs:
           mkdir -p runs/ci-logs
           bash scripts/bootstrap-linux.sh 2>&1 | tee runs/ci-logs/build.log
           bash scripts/validate-linux.sh runs/ci 2>&1 | tee runs/ci-logs/validation.log
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare two groups of benchmarks in a browser with real fights
+        env:
+          NODE_PATH: ${{ github.workspace }}/.arena/browser-tests/node_modules
+          ARENA_UI_TEST_PYTHON: .venv/bin/python
+        run: |
+          npm install --prefix .arena/browser-tests --no-package-lock --no-save playwright@1.62.1
+          node .arena/browser-tests/node_modules/playwright/cli.js install --with-deps chromium
+          node scripts/test-group-comparison.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -572,6 +572,8 @@ function route() {
   S.modelFilter = q.get("model");
   S.offset = Number(q.get("offset") || 0);
   S.explicitOffset = q.has("offset");
+  S.groupId = q.get("id");
+  S.groupReplace = q.has("replace");
   S.matchFilters = Object.fromEntries(
     [
       "kind",
@@ -594,6 +596,8 @@ function route() {
   S.file = null;
   S.matchPath = null;
   const nextPage = `${S.view}/${S.run}/${S.tab}`;
+  if(S.view!=='group')S.group=null;
+  if(S.view!=='editor')S.editRoundOne=null;
   if (S.view==='run' && S.detail?.id===S.run)
     $('#main').innerHTML='<div id="run-chrome">'+runHeader(S.detail)+'</div>'+runFilters(S.detail)+'<section id="run-content" class="panel" aria-busy="true">Loading…</section>';
   renderRoute().then(() => {
@@ -656,7 +660,7 @@ function competitionActivity(activity=S.activity) {
   const labels={retry_backoff:'Waiting for automatic provider retry',starting:'Starting / resuming',checkpoint_verification:'Checking saved history and source integrity',scheduling_preparations:'Scheduling / resuming model conversations',checking_fights:'Checking completed fights and scheduling missing fights',request_preparation:'Preparing provider request',tournament_fight:'Tournament fight',reference_fight:'Reference evaluation',previous_round_fight:'Previous-round comparison (unscored)',validation:'Validating a submitted strategy',preparation_analysis:'Compiling a preparation script',preparation_fight:'Preparation test (unscored)'};
   if(S.tab!=='activity') {
     if(!activity||S.activityRun!==S.run)return `<section id="competition-activity" class="activity-inline"><span>Loading activity…</span>${btn('Activity','tab','data-tab="activity"')}</section>`;
-    const title=activity.operation?.kind&&activity.operation.kind!=='idle'?(labels[activity.operation.kind]||text(activity.operation.kind)):activity.running?'Scheduling next work':text(activity.job_status||'Stopped');
+    const title=activity.operation?.kind&&activity.operation.kind!=='idle'?(labels[activity.operation.kind]||text(activity.operation.kind)):activity.running?'Scheduling next work':text(activity.job_status||(S.boot.runs.find(run=>run.id===S.run)?.complete?'completed':'stopped'));
     return `<section id="competition-activity" class="activity-inline"><strong>${e(title)}${activity.work_round?` · Round ${activity.work_round}`:""}</strong><span>Round ${activity.round}${activity.rounds==null?'':` / ${activity.rounds}`}</span><span>${activity.strategies_ready} / ${activity.strategies_expected} prepared</span><span>${fmt(activity.tournament_completed)} / ${fmt(activity.tournament_total)} fights</span>${activity.failed_preparations?`<span class="badge orange">${activity.failed_preparations} need attention</span>`:''}${!activity.running&&activity.job_status==='failed'&&activity.job_note?`<span class="activity-error">${e(activity.job_note)}</span>`:''}${btn('Activity','tab','data-tab="activity"')}</section>`;
   }
 
@@ -756,14 +760,11 @@ function updateChrome() {
   alert.hidden=!!S.boot.engine.ready;
   if(!S.boot.engine.ready)alert.innerHTML=`<strong>Engine check failed.</strong> ${e(S.boot.engine.error||'New fights cannot start.')} Existing results remain readable. ${btn('Recheck engine','refresh')}`;
   $("#active-count").textContent = activeJobs().length || "";
+  const section = S.view === "run" && S.boot?.runs.find(run=>run.id===S.run)?.comparison ? "compare" : S.view === "run" || S.view === "editor" ? "competitions" : GroupComparison.VIEWS.includes(S.view) ? "compare" : S.view;
   $$("[data-nav]").forEach((n) => {
-    const current = n.dataset.nav === (S.view === "run" || S.view === "editor" ? "competitions" : S.view);
+    const current = n.dataset.nav === section;
     if (current) n.setAttribute("aria-current", "page"); else n.removeAttribute("aria-current");
-    n.classList.toggle(
-      "active",
-      n.dataset.nav ===
-        (S.view === "run" || S.view === "editor" ? "competitions" : S.view),
-    );
+    n.classList.toggle("active", current);
   });
 }
 async function renderRoute() {
@@ -775,6 +776,7 @@ async function renderRoute() {
   replayTimer = null;
   R = null;
   updateChrome();
+  if (GroupComparison.VIEWS.includes(S.view)) {await GroupComparison.render(epoch);return;}
   if (S.view === 'workspaces' && S.workspace) {
     const workspace=S.workspace;
     S.workspaceSummary=null;S.workspaceLoadError=null;
@@ -888,8 +890,12 @@ function recentRuns(runs) {
     return `<article class="recent-run"><div class="run-mark ${["running","stopping"].includes(state) ? "is-active" : ""}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3h8v5a4 4 0 0 1-8 0V3ZM8 5H4v2a5 5 0 0 0 5 5M16 5h4v2a5 5 0 0 1-5 5M12 12v6M7 21h10M9 18h6v3H9z"/></svg></div><div class="recent-run-name"><button class="card-title" data-action="open-run" data-run="${e(r.id)}">${e(r.name)}</button><small>${e(r.id)} · ${date(r.created_at)}</small></div>${status(state)}<div class="recent-run-stat"><strong>${fmt(completed(r.report))}</strong><small>fights</small></div><button class="icon-button" data-action="open-run" data-run="${e(r.id)}" aria-label="Open ${e(r.name)}">→</button></article>`;
   }).join("")}</div>` : empty("Your first benchmark", "Add participants, choose a scenario, then launch a run.", btn("Create benchmark","new-competition","",true));
 }
+// Fights and attempts of a group comparison are listed on its own page.
+function listedRuns() {
+  return scoped(S.boot.runs).filter(run=>!run.comparison);
+}
 function dashboard() {
-  const runs = scoped(S.boot.runs).filter((r) => !r.archived),
+  const runs = listedRuns().filter((r) => !r.archived),
     known = runs.filter((r) => r.report?.cost_usd != null),
     unknown = runs.filter((r) => r.report && r.report.cost_usd === null).length;
   return (
@@ -1147,7 +1153,7 @@ function workspaceMembers(id) {
   openDialog('Choose competitions',workspaceName(id),`<form data-form="workspace-members" data-id="${e(id)}">
     <label class="field">Search<input type="search" id="workspace-member-search" placeholder="Name or competition ID"></label>
     <div class="actions">${btn('Select visible','workspace-select-visible')}${btn('Clear visible','workspace-clear-visible')}</div>
-    <div class="workspace-members">${[['runs','Competitions',S.boot.runs],['drafts','Saved configurations',S.boot.drafts]].map(([kind,label,rows])=>
+    <div class="workspace-members">${[['runs','Competitions',S.boot.runs.filter(run=>!run.comparison)],['drafts','Saved configurations',S.boot.drafts]].map(([kind,label,rows])=>
       `<h3>${label}</h3>${rows.length?rows.map(row=>`<label class="workspace-member"><input type="checkbox" name="${kind}" value="${e(row.id)}" ${row.workspace_id===id?'checked':''}><span><strong>${e(title(row,kind))}</strong><small>${e(workspaceName(row.workspace_id))} · ${e(row.id)}${row.archived?' · Exported copy (excluded from statistics)':''}</small></span></label>`).join(''):'<p class="muted">None yet.</p>'}`).join('')}</div>
     <p class="muted">Selected items move here. Unchecked items currently in this workspace become unassigned.</p>
     <button type="submit" class="button primary">Save selection</button></form>`);
@@ -1164,21 +1170,21 @@ function workspacesPage() {
       const drafts=S.boot.drafts.filter(d=>d.workspace_id===w.id);
       return `<article class="panel workspace-card"><button class="card-title" data-action="open-workspace" data-id="${e(w.id)}">${e(w.name)}</button><p>${e(w.description||'')}</p><div class="workspace-card-meta">${runs.length} competitions · ${drafts.length} configurations</div><div class="actions">${btn('Open','open-workspace',`data-id="${e(w.id)}"`,true)}${btn('New benchmark','new-competition',`data-workspace="${e(w.id)}"`)}${btn('Edit','edit-workspace',`data-id="${e(w.id)}"`)}</div></article>`;
     }).join('')}</div>`+
-    `<section class="panel"><h2>Unassigned</h2><p>${S.boot.runs.filter(r=>!r.workspace_id).length} competitions have no workspace.</p>${btn('Organize existing competitions','open-workspace','data-id="unassigned"')}</section>`;
+    `<section class="panel"><h2>Unassigned</h2><p>${S.boot.runs.filter(r=>!r.workspace_id&&!r.comparison).length} competitions have no workspace.</p>${btn('Organize existing competitions','open-workspace','data-id="unassigned"')}</section>`;
   const data=S.workspaceSummary,t=data?.totals;
   const actions=btn('New benchmark','new-competition','',true)+(current?btn('Add existing competitions','workspace-members',`data-id="${e(id)}"`)+btn('Edit workspace','edit-workspace',`data-id="${e(id)}"`):'')+btn('New workspace','new-workspace')+btn('Load diagnostics','load-diagnostics');
   const title=head(current?.name||'Unassigned',current?.description||'Competition results in this workspace.',actions);
   const drafts=scoped(S.boot.drafts);
   const draftPanel=drafts.length?`<section class="panel"><h2>Ready to launch</h2>${drafts.map(d=>`<div class="workspace-draft"><div><strong>${e(d.config.name)}</strong><small>${d.config.models.length} participants</small></div><div class="actions">${btn('Edit','edit-draft',`data-id="${e(d.id)}"`)}${btn('Launch','launch',`data-id="${e(d.id)}"`,true)}</div></div>`).join('')}</section>`:'';
-  if(!scoped(S.boot.runs).length)return title+draftPanel+empty(drafts.length?'No runs yet':'No benchmarks yet',drafts.length?'Launch a saved configuration above, or create another benchmark.':'Create a benchmark here, or add an existing one.');
-  if(!data)return title+draftPanel+workspaceSkeleton('Statistics')+`<section class="panel flush"><div class="panel-head"><h2>Competitions</h2></div>${runTable(scoped(S.boot.runs))}</section>`;
+  if(!listedRuns().length)return title+draftPanel+empty(drafts.length?'No runs yet':'No benchmarks yet',drafts.length?'Launch a saved configuration above, or create another benchmark.':'Create a benchmark here, or add an existing one.');
+  if(!data)return title+draftPanel+workspaceSkeleton('Statistics')+`<section class="panel flush"><div class="panel-head"><h2>Competitions</h2></div>${runTable(listedRuns())}</section>`;
   return title+draftPanel+
     `<div class="metrics">${metric('Competitions',fmt(t.competitions),'Exported copies excluded')}${metric('Strategies',`${t.submitted+t.frozen_strategies} / ${t.sessions+t.frozen_strategies}`,`${t.frozen_strategies} frozen · ${t.invalid} invalid · ${t.attention} need attention`)}${metric('Completed fights',data.performance_pending?'Loading…':fmt(t.completed_matches),data.performance_pending?'Reading fight results':`${t.preparation_matches} preparation · ${t.failed_matches} engine failures`)}${metric('Estimated API cost',money(t.known_cost_usd),`${money(t.reserved_usd)} reserved${t.unresolved_sessions?` · ${t.unresolved_sessions} unresolved`:''}`)}</div>
     <section class="panel workspace-resources"><div class="panel-title"><h2>Model resources</h2><details class="action-menu"><summary class="button">Download CSV</summary><div>${['summary','fights','sessions','results'].map(table=>`<a class="button" href="/api/results.csv?${query({workspace:id,table})}">${table==='summary'?'Workspace scores':table==='fights'?'Match results':table==='sessions'?'Usage & conversations':'Raw strategy results'}</a>`).join('')}</div></details></div>
     ${data.models.length?table(['Participant','Size (B)','Submitted','Input / output tokens','Estimated cost','Tool calls','Preparation time'],data.models.map(m=>`<tr><td><strong>${e(m.name)}</strong><small>${e(m.model||'Built-in strategy')}</small>${raw(m.configuration,'Configuration')}</td><td>${fmt(m.model_size_billion,3)}</td><td>${m.submitted} / ${m.sessions}<small>${m.invalid} invalid</small></td><td>${fmt(m.input_tokens)} / ${fmt(m.output_tokens)}${m.unmeasured_sessions?`<small>${m.unmeasured_sessions} conversations with missing measurements</small>`:''}</td><td>${money(m.known_cost_usd)}${Number(m.reserved_usd)?`<small>${money(m.reserved_usd)} reserved</small>`:''}</td><td>${fmt(m.tool_calls)}</td><td>${fmt(m.wall_seconds/60,1)} min</td></tr>`)):'<p class="muted">No model conversations yet.</p>'}</section>
     ${data.performance_pending?workspaceSkeleton('Performance'):`<section class="panel"><div class="panel-title"><h2>Performance</h2><label class="field">Comparison group<select id="workspace-group">${data.groups.map((g,i)=>`<option value="${i}" ${i===(S.workspaceGroup||0)?'selected':''}>${g.kind==='evaluation'?'Fixed-baseline evaluation':g.kind==='progression'?'Previous-round comparison':'Tournament'} · ${workspaceStage(g.stage)} · ${e(workspaceScenario(g.scenario))} · ${g.runs.length} competition${g.runs.length===1?'':'s'} · Group ${i+1}</option>`).join('')}</select></label></div><p class="muted">Groups keep different scenarios, preparation settings and opponent pools separate. Same-model fights are excluded from tournament scores.</p><div id="workspace-performance">${workspacePerformance(data.groups[S.workspaceGroup||0]||data.groups[0])}</div></section>`}
 
-    <section class="panel flush"><div class="panel-head"><h2>Competitions</h2>${btn('New benchmark','new-competition')}</div>${runTable(scoped(S.boot.runs))}</section>
+    <section class="panel flush"><div class="panel-head"><h2>Competitions</h2>${btn('New benchmark','new-competition')}</div>${runTable(listedRuns())}</section>
     ${data.excluded.length?`<details class="panel"><summary>${data.excluded.length} competitions excluded from statistics</summary>${data.excluded.map(r=>`<p>${e(r.run)}: ${e(r.reason)}</p>`).join('')}</details>`:''}`;
 }
 function workspaceScenario(scenario) {
@@ -1395,7 +1401,7 @@ function workspacePerformance(group) {
 }
 
 function competitions() {
-  const drafts=scoped(S.boot.drafts), runs=scoped(S.boot.runs);
+  const drafts=scoped(S.boot.drafts), runs=listedRuns();
   const jobs=S.boot.jobs.filter(j=>runs.some(r=>r.id===j.run));
   return (
     head(
@@ -2169,8 +2175,17 @@ function competitionEditor() {
 }
 function benchmarkLearningFields(c) {
   return `<div class="form-grid">${selectField('Competition type','competition_type',[['standard','Standard improvement'],['evolutionary','Evolutionary population']],c.evolutionary?'evolutionary':'standard')}${field('Parallel model requests','parallel_requests',c.parallel_requests??1,'number','','required min="1" max="20" step="1"')}${requestOrderField(c.request_order)}${field('Simultaneous fights','parallel_fights',c.parallel_fights??2,'number','','required min="1" step="1"')}</div>
-    <div id="population-settings" ${c.evolutionary?'':'hidden'}>${field('Replacements per model per round','population_replace',c.evolutionary?.replace??1,'number','At least two repetitions must survive.','min="1" step="1"')}<label class="check"><input type="checkbox" name="population_cross_models" ${c.evolutionary?.cross_models?'checked':''}>Cross models (experimental)</label><p class="muted">The receiving model writes the child. Enabling this shares one selected parent’s code and results across models.</p>${selectField('Parents per replacement','population_parents',[['2','Two parents (crossover)'],['1','One parent (no crossover)']],String(c.evolutionary?.parents??2),'One parent keeps the same selection without crossover, for comparison. It cannot be combined with Cross models.')}</div>${improvementTrackFields(c)}${learningMetricFields(c.compare_previous_round)}`;
+    <div id="population-settings" ${c.evolutionary?'':'hidden'}>${field('Replacements per model per round','population_replace',c.evolutionary?.replace??1,'number','At least two repetitions must survive.','min="1" step="1"')}<label class="check"><input type="checkbox" name="population_cross_models" ${c.evolutionary?.cross_models?'checked':''}>Cross models (experimental)</label><p class="muted">The receiving model writes the child. Enabling this shares one selected parent’s code and results across models.</p>${selectField('Parents per replacement','population_parents',[['2','Two parents (crossover)'],['1','One parent (no crossover)']],String(c.evolutionary?.parents??2),'One parent keeps the same selection without crossover, for comparison. It cannot be combined with Cross models.')}</div>${roundOneField(c)}${improvementTrackFields(c)}${learningMetricFields(c.compare_previous_round)}`;
 }
+// Two benchmarks that start from the same strategies only differ by what happens afterwards.
+function roundOneField(c) {
+  const source=c.models.map(model=>model.initial_strategies?.[0]).find(Boolean), name=S.boot.runs.find(run=>run.id===source?.origin?.run)?.name;
+  const runs=S.boot.runs.filter(run=>run.kind==='experiment'&&!run.comparison&&!run.error);
+  return selectField('Round 1 strategies','round_one',[['','Written by each participant'],...(source?[['keep',`Keep the saved ones${name?` (from ${name})`:''}`]]:[]),
+    ...runs.map(run=>[run.id,`Copied from ${run.name} · ${date(run.created_at)}`])],S.editRoundOne??(source?'keep':''),
+    'Copying them makes both benchmarks start from the same code, and nobody pays for Round 1 again. The other benchmark needs the same game rules, participants and at least as many repetitions.');
+}
+const roundOneSource = form => {const value=form.elements.round_one.value;return value&&value!=='keep'?value:undefined;};
 function benchmarkRuleFields(c) {
   return `<div class="benchmark-rule-fields"><p class="muted">Every distinct pair plays A vs B and B vs A on the same seed. Both sides count toward standings. Use a shared roster or let each LLM build its team.</p><div class="form-grid">${selectField(
    "Team setup",
@@ -2205,7 +2220,9 @@ function readCompetition(form) {
         .map(Number),
     real = models.some(m=>m.provider!=='mock'&&!reused.includes(m.id));
   base.name = f.get("name");
-  base.models = models;
+  const kept=new Map(base.models.map(model=>[model.id,model.initial_strategies]));
+  S.editRoundOne=f.get('round_one');
+  base.models = models.map(({initial_strategies:_,...model})=>S.editRoundOne==='keep'&&kept.get(model.id)?{...model,initial_strategies:kept.get(model.id)}:model);
   const savedReferences=new Map((base.evaluation_references||[]).map(model=>[model.id,model]));
   const evaluationReferences=f.getAll('evaluation_reference').map(id=>savedReferences.get(id)||
     S.boot.participants.find(({spec})=>spec.id===id)?.spec||id);
@@ -2578,7 +2595,7 @@ function runHeader(d) {
     job = S.boot.jobs.find((j) => j.run === S.run),
     active = job && ["running", "stopping"].includes(job.status),
     experiment = !!d.metadata.config;
-  return `<div class="run-heading"><a class="back-link" href="#view=competitions">Back to benchmarks</a>` + head(config.name, [config.scenario?benchmarkScenarioName(config.scenario):'',config.models?countLabel(config.models.length,'participant'):'',config.replicates?countLabel(config.replicates,'repetition')+' / model':'',config.generations===null?'Until manual stop':config.generations?countLabel(config.generations,'round'):''].filter(Boolean).join(' · '), `${active ? btn("Stop", "stop-job", `data-id="${e(job.id)}"`) : experiment && !d.archived ? btn("Resume", "resume", "", true) : ""}<details class="action-menu"><summary class="button">More <svg class="menu-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div>${experiment && !d.archived ? btn("Edit participants","edit-run-participants")+btn("Reference strategies","run-reference-strategies")+btn("Execution & metrics","run-metric-collection")+btn("Chart settings","run-chart-colors")+(config.models?.some(model=>model.provider!=="mock")?btn("Recalculate costs","report-pricing"):"") : ""}${experiment&&d.sessions.some(s=>s.status==='needs_reconciliation'||s.status==='provider_unavailable')?btn('Provider recovery','billing-recovery'):''}${btn('Appearance','run-appearance-dialog')}${btn('Load diagnostics','load-diagnostics')}${experiment?btn('Engine performance','engine-performance')+btn('Copy scheduling diagnostics','copy-scheduling-diagnostics'):''}${btn("Move to workspace","move-workspace",`data-run="${e(S.run)}"`)}<a class="button" href="/api/results.csv?${query({run:S.run})}" download>Download results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"fights"})}" download>Download match results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"sessions"})}" download>Download sessions CSV</a>${experiment ? btn("Clone configuration", "clone-run") + (reusableCompetitionModels(d).length?btn("Clone with saved preparations","clone-run-reuse"):"") + btn("Export competition", "export-run") : ""}${storageMenuItem(d)}</div></details>`) +
+  return `<div class="run-heading">${d.comparison?`<a class="back-link" href="#${e(query({view:'group',id:d.comparison}))}">Back to the comparison</a>`:'<a class="back-link" href="#view=competitions">Back to benchmarks</a>'}` + head(config.name, [config.scenario?benchmarkScenarioName(config.scenario):'',config.models?countLabel(config.models.length,'participant'):'',config.replicates?countLabel(config.replicates,'repetition')+' / model':'',config.generations===null?'Until manual stop':config.generations?countLabel(config.generations,'round'):''].filter(Boolean).join(' · '), `${active ? btn(job.comparison ? "Stop all attempts" : "Stop", "stop-job", `data-id="${e(job.id)}"`) : experiment && !d.archived && !d.goal?.finished ? btn("Resume", "resume", "", true) : ""}<details class="action-menu"><summary class="button">More <svg class="menu-chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div>${experiment && !d.archived ? btn("Edit participants","edit-run-participants")+btn("Reference strategies","run-reference-strategies")+btn("Execution & metrics","run-metric-collection")+btn("Chart settings","run-chart-colors")+(config.models?.some(model=>model.provider!=="mock")?btn("Recalculate costs","report-pricing"):"") : ""}${experiment&&d.sessions.some(s=>s.status==='needs_reconciliation'||s.status==='provider_unavailable')?btn('Provider recovery','billing-recovery'):''}${btn('Appearance','run-appearance-dialog')}${btn('Load diagnostics','load-diagnostics')}${experiment?btn('Engine performance','engine-performance')+btn('Copy scheduling diagnostics','copy-scheduling-diagnostics'):''}${btn("Move to workspace","move-workspace",`data-run="${e(S.run)}"`)}<a class="button" href="/api/results.csv?${query({run:S.run})}" download>Download results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"fights"})}" download>Download match results CSV</a><a class="button" href="/api/results.csv?${query({run:S.run,table:"sessions"})}" download>Download sessions CSV</a>${experiment ? btn("Clone configuration", "clone-run") + (reusableCompetitionModels(d).length?btn("Clone with saved preparations","clone-run-reuse"):"") + btn("Export competition", "export-run") : ""}${storageMenuItem(d)}</div></details>`) +
     `<div class="toolbar run-toolbar">${job ? status(job.status === "failed" && d.report?.incomplete ? "incomplete" : job.status) : ""}${job?.mode==='retry_fights'?badge('Engine recovery · no model calls'):''}${config.models ? badge(config.models.every(m=>m.provider==="mock") ? "Built-in strategies" : "Model competition") : badge("Provided strategies")}${d.archived ? badge("Exported copy", "orange") : ""}<span class="run-id mono" title="Competition ID">${e(S.run)}</span><span class="spacer"></span><label class="check live-toggle"><input id="follow-live" type="checkbox" ${S.follow ? "checked" : ""}>Live</label>${job ? btn("Run log", "job-log", `data-id="${e(job.id)}"`) : ""}</div></div>` + (S.tab==='activity'?'':competitionActivity()) +
     `<nav class="tabs" aria-label="Competition views">${TABS.map(([key,label])=>`<button class="tab ${S.tab===key ? "active" : ""}" ${S.tab===key ? 'aria-current="page"' : ""} data-action="tab" data-tab="${key}">${label}</button>`).join("")}</nav>`;
 }
@@ -3329,6 +3346,8 @@ async function downloadChart(node) {
       context.push(chart.id==='results-progression'&&['reference_score','reference_gain'].includes(view.progressionMode)?'Fixed reference evaluations only':
         {competition:'Tournament',references:'Tournament + evaluation references',evaluation:'Fixed baseline',progression:'Previous-round comparison'}[view.source]);
     }
+  } else if(S.view==='group') {
+    context.push(S.group.name,S.group.groups.join(' against '));
   } else if(S.view==='workspaces') {
     const group=S.workspaceSummary?.groups[S.workspaceGroup||0];
     const run=group?.runs.length===1?group.runs[0]:null;
@@ -4018,6 +4037,7 @@ function summary(d, statistics = null) {
     ),
     cost = sessions.reduce((n, s) => n + Number(s.cost_spent || 0), 0);
   return `<div class="competition-overview">${indexingNotice(S.overviewIndexing)}${overviewFilters(d, data)}${d.metadata.config?.reuse_preparations?notice(`Historical preparation metrics are included for: ${d.metadata.config.reuse_preparations.models.map(participantName).join(", ")}. Their strategies were reused from ${d.metadata.config.reuse_preparations.source}.`):""}${data.scope.source==='references'?notice('This view combines tournament fights and additional fights against evaluation references. The official ranking uses tournament fights.'):''}${data.scope.source==='progression'?notice('Unscored progression diagnostic: current LLM versions face the preceding round. This includes same-model historical opponents; results do not change tournament standings or model feedback.'):''}${failures.length ? `<div class="overview-alert">${failures.length} conversation${failures.length === 1 ? "" : "s"} need attention. <button class="table-button" data-action="overview-failures">Review & retry</button> <button class="table-button" data-action="billing-recovery">Provider recovery</button></div>` : ""}
+  ${GoalProgress.card(d)}
   <div class="results-primary">${rankingPanel(data)}${progressionPanel(d,data)}</div>
   ${confrontationsPanel(data,statistics)}
   <section class="results-accounting" aria-label="Selection totals"><h2>Selection totals</h2><div class="overview-kpis"><div><span>Completed fights</span><strong>${fmt(fightCount(data.selected.filter((v) => v.match.result.status === "completed")))}</strong><small>${fmt(fightCount(data.selected.filter((v) => v.match.result.status !== "completed")))} failed</small></div><div><span>Submitted strategies</span><strong>${sessions.length ? sessions.filter((s) => s.submission || s.status === "submitted").length : d.metadata.manifest?.strategies?.filter(s=>overviewAccept(overviewIdentity(s.id),data.scope)).length ?? data.models.length}${sessions.length ? `<small> / ${sessions.length}</small>` : ""}</strong><small>${d.metadata.config ? d.metadata.config.models.filter(model=>!d.roster?.withdrawn.includes(model.id)&&(!data.scope.model||data.scope.model===model.id)).length : data.models.length} active participants</small></div><div><span>Estimated API cost</span><strong>${sessions.length ? (costUnknown ? "Unknown" : money(cost)) : "N/A"}</strong><small>Selected versions</small></div><div><span>Tokens · selected versions</span><strong>${known.length ? fmt(tokens) : real.length ? "Unknown" : "N/A"}</strong><small>${known.length ? (known.length < real.length || known.some(u=>!u.complete) ? "Partial reported usage" : "Input + output") : real.length ? "Not reported by provider" : "No measured LLM usage"}</small></div></div></section>
@@ -4979,7 +4999,7 @@ function playReplay() {
   );
 }
 function comparisonRuns() {
-  return scoped(S.boot.runs).filter(run=>!run.archived&&!run.error);
+  return listedRuns().filter(run=>!run.archived&&!run.error);
 }
 function comparisonRunName(id) {
   return chartRunName(id)||S.boot.runs.find(run=>run.id===id)?.name||id;
@@ -5016,7 +5036,7 @@ function comparePage() {
   const runs=comparisonRuns(),eligible=new Set(runs.map(run=>run.id));
   S.compareSelection=(S.compareSelection||[]).filter(id=>eligible.has(id));
   const selected=S.compareSelection;
-  return head('Compare benchmarks','Choose runs, then compare their scores against the same fixed opponents.')+
+  return head('Compare benchmarks','Choose runs, then compare their scores against the same fixed opponents.')+GroupComparison.tabs('compare')+
     `<details class="compare-picker" id="compare-picker" ${S.comparison?'':'open'}><summary><strong id="compare-selection-count">${countLabel(selected.length,'run')} selected</strong><span>Choose or change runs</span></summary><div class="compare-picker-body">
       <div id="compare-error" class="notice error" role="alert" tabindex="-1" hidden></div>
       <div class="compare-search"><input type="search" id="compare-search" aria-label="Search benchmark runs" placeholder="Find a run by name or ID" value="${e(S.compareSearch||'')}"><label>Type<select id="compare-mode" aria-label="Run type">${[['','All runs'],['api','API & subscription'],['mock','Built-in strategies'],['provided','Provided strategies']].map(([value,label])=>`<option value="${value}" ${S.compareMode===value?'selected':''}>${label}</option>`).join('')}</select></label></div>
@@ -5234,7 +5254,8 @@ document.addEventListener("click", async (event) => {
   const a = node.dataset.action;
   const busy = startBusy(node.matches('button')?node:null, {quiet:true});
   try {
-    if (a === 'participant-groups' || a === 'new-participant-group') participantGroupDialog();
+    if (Object.hasOwn(GroupComparison.ACTIONS,a)) await GroupComparison.ACTIONS[a](node);
+    else if (a === 'participant-groups' || a === 'new-participant-group') participantGroupDialog();
     else if (a === 'edit-participant-group') participantGroupDialog(node.dataset.id);
     else if (a === 'profile-groups') profileGroupsDialog(node.dataset.id);
     else if (a === 'delete-participant-group') {
@@ -5490,7 +5511,7 @@ document.addEventListener("click", async (event) => {
       navigate("editor");
     } else if (a === "preview-plan") {
       const form=$("#competition-form"),config=readCompetition(form),
-        p = await api("/api/plan", { config, reasoning_overrides:competitionReasoningOverrides(form) }, true);
+        p = await api("/api/plan", { config, start_from:roundOneSource(form), reasoning_overrides:competitionReasoningOverrides(form) }, true);
       $("#plan-preview").innerHTML = planMarkup(p);
     } else if (a === "import-config") {
       const config = JSON.parse($("#import-config").value);
@@ -5845,7 +5866,8 @@ document.addEventListener("submit", async (event) => {
   try {
     const f = new FormData(form),
       type = form.dataset.form;
-    if(type === 'report-pricing') {
+    if(Object.hasOwn(GroupComparison.FORMS,type)) await GroupComparison.FORMS[type](form);
+    else if(type === 'report-pricing') {
       const action=submit?.value;
       await api('/api/run/report-pricing',{run:form.dataset.run,action},true);
       $('#dialog').close();
@@ -5995,10 +6017,11 @@ document.addEventListener("submit", async (event) => {
       toast("Participant saved.");
     } else if (type === "competition") {
       const config = readCompetition(form), review=submit?.value==='review';
-      const saved=await api("/api/competition", { config, id: S.editDraft, workspace_id:f.get("workspace_id")||null,
+      const saved=await api("/api/competition", { config, start_from:roundOneSource(form), id: S.editDraft, workspace_id:f.get("workspace_id")||null,
         reasoning_overrides:competitionReasoningOverrides(form) }, true);
       S.editDraft=saved.id;
       S.editConfig=structuredClone(saved.config);
+      S.editRoundOne=null;
       if(S.workspace)setWorkspace(f.get('workspace_id')||'unassigned');
       await refreshBoot();
       if(review)await launchDialog(saved.id);
@@ -6392,7 +6415,7 @@ document.addEventListener("input", (event) => {
   if(n.id === "group-member-search")for(const row of $$(".group-member"))row.hidden=!row.textContent.toLowerCase().includes(n.value.toLowerCase());
   if (n.id === "run-search")
     $("#run-table").innerHTML = runTable(
-      scoped(S.boot.runs).filter((r) =>
+      listedRuns().filter((r) =>
         `${r.name} ${r.id}`.toLowerCase().includes(n.value.toLowerCase()),
       ),
     );
@@ -6480,6 +6503,7 @@ setInterval(async () => {
       S.overviewFaults=faults;S.overviewFaultRun=run;S.overviewFaultTime=Date.now();
       const chart=$('#overview-errors');if(chart)LiveDOM.replace(chart,overviewErrors(S.detail,overviewData(S.detail)));
     }
+    if(GroupComparison.VIEWS.includes(S.view))await GroupComparison.refresh();
     if (S.logJob && $("#job-log-live")) {
       const log = await api("/api/job", { id: S.logJob });
       $("#job-log-live").textContent = log.content;
@@ -6844,7 +6868,7 @@ document.addEventListener("click", (event) => {
   const table = header.closest("table"),
     index = header.cellIndex;
   const body = table.tBodies[0];
-  if (!body || !body.rows.length) return;
+  if (!body || !body.rows.length || table.matches('.group-matrix')) return;
   const value = (row) => {
     const cell = row.cells[index];
     const raw =
@@ -6883,7 +6907,7 @@ document.addEventListener("click", (event) => {
 
 const sortableObserver = new MutationObserver(() => {
   for (const table of document.querySelectorAll(
-    "#main table:not(.overview-matrix):not(.compare-scores)",
+    "#main table:not(.overview-matrix):not(.compare-scores):not(.group-matrix)",
   )) {
     const rows = [...(table.tBodies[0]?.rows || [])];
     for (const header of table.querySelectorAll("thead th")) {

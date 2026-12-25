@@ -15,8 +15,8 @@ LLM arena is a Python application that orchestrates model conversations and loca
 | Fight coordinator | Incremental fixture collection, dispatch, retry and publication | [`fight_coordinator.py`](../arena/fight_coordinator.py), [`fight_pool.py`](../arena/fight_pool.py) |
 | Engine adapter | Stage sources and data, invoke Java, verify and retain results | [`engine.py`](../arena/engine.py), [`ArenaMain.java`](../engine/ArenaMain.java), [`ArenaWorker.java`](../engine/ArenaWorker.java) |
 | Persistence | Transactional journal, frozen source trees and compressed fight artifacts | [`experiment.py`](../arena/experiment.py), [`fight_store.py`](../arena/fight_store.py) |
-| Web application | Local HTTP API, worker lifecycle, indexed readers and exports | [`server.py`](../arena_web/server.py), [`jobs.py`](../arena_web/jobs.py), [`data.py`](../arena_web/data.py) |
-| Browser | Navigation, filters, charts, replay and PNG rendering | [`app.js`](../arena_web/static/app.js), [`live-dom.js`](../arena_web/static/live-dom.js), [`chart-export.js`](../arena_web/static/chart-export.js) |
+| Web application | Local HTTP API, worker lifecycle, indexed readers and exports | [`server.py`](../arena_web/server.py), [`jobs.py`](../arena_web/jobs.py), [`data.py`](../arena_web/data.py), [`comparisons.py`](../arena_web/comparisons.py) |
+| Browser | Navigation, filters, charts, replay and PNG rendering | [`app.js`](../arena_web/static/app.js), [`group-comparison.js`](../arena_web/static/group-comparison.js), [`live-dom.js`](../arena_web/static/live-dom.js), [`chart-export.js`](../arena_web/static/chart-export.js) |
 
 ## One experiment
 

@@ -7,24 +7,30 @@ report   rebuild the results from whatever is finished
 """
 from __future__ import annotations
 
+import copy
 import csv
 from decimal import Decimal
 import itertools
 import math
 from pathlib import Path
 import random
+import os
 import re
+import signal
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 
 from . import elo, extraction, goal
-from .core import (ArenaError, ROOT, digest, integer, load_manifest, read_json, seed_range,
+from .core import (ArenaError, ROOT, copy_submission, digest, integer, load_manifest, read_json, seed_range,
                    source_files, submission, write_json)
+from .saved_strategy import validate as validate_saved, write as write_strategy
 
 FIELDS = {'name', 'groups', 'paired', 'through_round', 'pool_seeds', 'duel_seeds', 'draw_margin', 'evaluation', 'chase'}
 CHASE_FIELDS = {'model', 'max_conversations', 'win_score', 'max_loss', 'practice', 'held_out', 'practice_seeds',
                 'held_out_seeds', 'confirmation_seeds', 'budget_per_session', 'spending', 'parallel_fights', 'sampling_seed'}
+PROGRESS = 'chase-progress.json'
 EXACT_LIMIT = 200_000
 RESAMPLES = 10_000
 
@@ -34,16 +40,21 @@ def _allowed(value, fields, required, name):
         raise ArenaError(f'{name} requires {", ".join(sorted(required))} and allows {", ".join(sorted(fields))}')
 
 
-def load_spec(path):
-    path = Path(path).resolve()
-    spec = read_json(path)
+def load_spec(source):
+    """Validate a specification given as a JSON file or as an object with absolute paths."""
+    if isinstance(source, dict):
+        base, spec = Path.cwd(), copy.deepcopy(source)
+    else:
+        base, spec = Path(source).resolve().parent, read_json(Path(source).resolve())
     _allowed(spec, FIELDS, {'name', 'groups', 'pool_seeds', 'duel_seeds'}, 'A comparison')
+    if not isinstance(spec['name'], str) or not spec['name'].strip():
+        raise ArenaError('A comparison needs a name')
     groups = spec['groups']
     if (not isinstance(groups, dict) or len(groups) != 2
-            or any(not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}', name) for name in groups)
+            or any(not re.fullmatch(r'[^\W_][^|\x00-\x1f\x7f]{0,39}', name) or name != name.strip() for name in groups)
             or any(not isinstance(runs, list) or not runs for runs in groups.values())):
         raise ArenaError('groups needs exactly two named lists of competition directories')
-    spec['groups'] = {name: [str((path.parent / run).resolve()) for run in runs] for name, runs in groups.items()}
+    spec['groups'] = {name: [str((base / run).resolve()) for run in runs] for name, runs in groups.items()}
     runs = [run for group in spec['groups'].values() for run in group]
     if len(set(runs)) != len(runs):
         raise ArenaError('Each competition belongs to one group and is listed once')
@@ -67,18 +78,25 @@ def load_spec(path):
         if not isinstance(opponents, list) or not opponents:
             raise ArenaError('evaluation needs at least one opponent')
         for row in opponents:
-            _allowed(row, {'id', 'path', 'entrypoint'}, {'id', 'path'}, 'An evaluation opponent')
-            row['path'] = str((path.parent / row['path']).resolve())
+            _allowed(row, {'id', 'path', 'entrypoint', 'strategy'}, {'id'}, 'An evaluation opponent')
+            if ('path' in row) == ('strategy' in row) or 'strategy' in row and 'entrypoint' in row:
+                raise ArenaError('An evaluation opponent needs a source path or a saved strategy')
+            if 'path' in row:
+                row['path'] = str((base / row['path']).resolve())
+            else:
+                validate_saved({'id': row['id'], 'provider': 'mock', 'profile': 'saved-strategy', 'strategy': row['strategy']})
+        if len({row['id'] for row in opponents}) != len(opponents):
+            raise ArenaError('Evaluation opponent IDs must be distinct')
     if 'chase' in spec:
         chase = spec['chase']
-        _allowed(chase, CHASE_FIELDS, {'model', 'max_conversations', 'practice', 'held_out', 'practice_seeds',
-                                       'held_out_seeds', 'confirmation_seeds'}, 'chase')
+        _allowed(chase, CHASE_FIELDS, {'model', 'max_conversations', 'practice_seeds', 'held_out_seeds', 'confirmation_seeds'}, 'chase')
         for name, default in (('win_score', .55), ('max_loss', .03), ('budget_per_session', {}), ('parallel_fights', 2),
                               ('sampling_seed', 1), ('spending', {'allow_paid_calls': False, 'max_total_usd': 0})):
             chase.setdefault(name, default)
         integer(chase['max_conversations'], 1, 1000, 'max_conversations')
         for name in ('practice', 'held_out'):
-            integer(chase[name], 1, 1000, 'chase.' + name)
+            if name in chase:
+                integer(chase[name], 1, 1000, 'chase.' + name)
         for name in ('practice_seeds', 'held_out_seeds', 'confirmation_seeds'):
             seed_range(chase[name], name)
         if not isinstance(chase['model'], dict) or chase['model'].get('id') != 'chaser' or 'initial_strategies' in chase['model']:
@@ -96,21 +114,87 @@ def _read(out):
     return out, value
 
 
+def _config(run):
+    from .roster import effective
+    metadata = read_json(Path(run) / 'experiment.json')
+    if 'config' not in metadata:
+        raise ArenaError('Not a model competition: ' + str(run))
+    return effective(Path(run), metadata['config'])
+
+
+def _scenario(run):
+    return digest(_config(run)['scenario'])
+
+
 def _met(run):
     """Fingerprints of the fixed opponents a competition showed to its models or used for selection."""
-    from .roster import effective
-    run = Path(run)
-    config = effective(run, read_json(run / 'experiment.json')['config'])
+    run, config = Path(run), _config(run)
     met = {model['strategy']['submission']['sha256'] for model in config['models'] if model.get('profile') == 'saved-strategy'}
     return met | {submission(path)['sha256'] for path in (run / 'controls').glob('*') if path.is_dir()}
 
 
-def prepare(path, out):
+def _freeze(out, spec, competitions, entries, champions, pool_pairs, duels, duel_pairs, evaluation):
+    """Write the three fight schedules and the decisions they came from."""
+    choices = [{key: row[key] for key in ('run', 'session', 'id')} for row in entries]
+    manifest = extraction.freeze(choices, out / 'pool', seed_range(spec['pool_seeds'], 'pool_seeds'), name=spec['name'] + ' (pool)', pairs=pool_pairs)
+    value = read_json(manifest)
+    used = {sid for pair in duel_pairs for sid in pair}
+    if duel_pairs:
+        write_json(out / 'pool/duels.json', {**value, 'name': spec['name'] + ' (duels)', 'seeds': seed_range(spec['duel_seeds'], 'duel_seeds'),
+                                             'strategies': [row for row in value['strategies'] if row['id'] in used], 'pairs': duel_pairs})
+        load_manifest(out / 'pool/duels.json')
+    if evaluation:
+        opponents = []
+        for index, (row, info) in enumerate(evaluation, 1):
+            source = manifest.parent / f'evaluation/{index:03}'
+            if 'strategy' in row:
+                write_strategy(row['strategy'], source)
+            else:
+                copy_submission(Path(row['path']), source, info)
+            opponents.append({'id': row['id'], 'path': f'evaluation/{index:03}', 'entrypoint': info['entrypoint']})
+        write_json(out / 'pool/evaluation.json', {
+            **value, 'name': spec['name'] + ' (evaluation)', 'seeds': seed_range(spec['evaluation']['seeds'], 'evaluation.seeds'),
+            'strategies': [row for row in value['strategies'] if row['id'] in champions] + opponents,
+            'pairs': [[champion, row['id']] for champion in champions for row in opponents]})
+        load_manifest(out / 'pool/evaluation.json')
+    frozen = {'schema_version': 1, 'spec': spec, 'competitions': competitions,
+              'pool': [{'id': row['id'], 'competitions': row['competitions']} for row in entries], 'duels': duels}
+    write_json(out / 'comparison.json', {**frozen, 'sha256': digest(frozen)})
+
+
+def _chase_opponents(chase, competitions, entries, names):
+    """Reserve enough opponents for every possible chase before any fight is played.
+
+    A chase draws them from both groups and leaves out what either duellist wrote.
+    """
+    origin = [({competitions[number]['group'] for number in row['competitions']}, set(row['competitions'])) for row in entries]
+    room = {name: min(sum(groups == {name} and not numbers & {a, b} for groups, numbers in origin)
+                      for a, first in enumerate(competitions) if first['group'] == names[0]
+                      for b, second in enumerate(competitions) if second['group'] == names[1]) for name in names}
+    least = min(room.values())
+    if least >= 2:
+        # Half of them from each group, most of them kept hidden from the model.
+        chase.setdefault('practice', 2 * min(3, max(1, least // 4)))
+        chase.setdefault('held_out', 2 * min(15, max(1, least - (chase['practice'] + 1) // 2)))
+    else:
+        chase.setdefault('practice', 2)
+        chase.setdefault('held_out', 2)
+    for position, name in enumerate(names):
+        wanted = sum(chase[key] // 2 + (position < chase[key] % 2) for key in ('practice', 'held_out'))
+        if wanted > room[name]:
+            raise ArenaError(f"Group {name} has only {room[name]} strategies that neither side of a duel wrote; "
+                             f"the chases need {wanted} per group. Lower practice or held_out, or add competitions")
+
+
+def prepare(source, out):
     """Choose champions once, before any comparison fight, and freeze everything."""
-    spec, out = load_spec(path), Path(out).resolve()
+    spec, out = load_spec(source), Path(out).resolve()
     if out.exists():
         raise ArenaError('Output already exists: ' + str(out))
     names = list(spec['groups'])
+    scenarios = {_scenario(run) for runs in spec['groups'].values() for run in runs}
+    if len(scenarios) != 1:
+        raise ArenaError('Compared competitions need the same scenario')
     competitions, pool = [], {}
     for group, runs in spec['groups'].items():
         for block, run in enumerate(runs):
@@ -142,37 +226,29 @@ def prepare(path, out):
 
     pool_pairs = distinct((champion, other) for champion, numbers in champions.items() for other in owners
                           if other != champion and not owners[other] & set(numbers))
+    if 'chase' in spec:
+        _chase_opponents(spec['chase'], competitions, entries, names)
     duels = [(a, b) for a, b in itertools.product(range(len(competitions)), repeat=2)
              if competitions[a]['group'] == names[0] and competitions[b]['group'] == names[1]]
     duel_pairs = distinct((competitions[a]['champion'], competitions[b]['champion']) for a, b in duels
                           if competitions[a]['champion'] != competitions[b]['champion'])
-    out.mkdir(parents=True)
-    choices = [{key: row[key] for key in ('run', 'session', 'id')} for row in entries]
-    manifest = extraction.freeze(choices, out / 'pool', seed_range(spec['pool_seeds'], 'pool_seeds'), name=spec['name'] + ' (pool)', pairs=pool_pairs)
-    value = read_json(manifest)
-    used = {sid for pair in duel_pairs for sid in pair}
-    if duel_pairs:
-        write_json(out / 'pool/duels.json', {**value, 'name': spec['name'] + ' (duels)', 'seeds': seed_range(spec['duel_seeds'], 'duel_seeds'),
-                                             'strategies': [row for row in value['strategies'] if row['id'] in used], 'pairs': duel_pairs})
-        load_manifest(out / 'pool/duels.json')
+    evaluation = []
     if 'evaluation' in spec:
-        from .core import copy_submission
-        opponents = []
         known = set(pool).union(*(_met(row['run']) for row in competitions))
-        for index, row in enumerate(spec['evaluation']['opponents'], 1):
-            info = submission(Path(row['path']), row.get('entrypoint', 'main.leek'))
+        for row in spec['evaluation']['opponents']:
+            info = row['strategy']['submission'] if 'strategy' in row else submission(Path(row['path']), row.get('entrypoint', 'main.leek'))
+            if 'strategy' in row and row['strategy']['scenario_sha256'] not in scenarios:
+                raise ArenaError('An evaluation opponent was written for another scenario: ' + row['id'])
             if info['sha256'] in known:
                 raise ArenaError('An evaluation opponent already played in a compared competition: ' + row['id'])
-            copy_submission(Path(row['path']), manifest.parent / f'evaluation/{index:03}', info)
-            opponents.append({'id': row['id'], 'path': f'evaluation/{index:03}', 'entrypoint': info['entrypoint']})
-        write_json(out / 'pool/evaluation.json', {
-            **value, 'name': spec['name'] + ' (evaluation)', 'seeds': seed_range(spec['evaluation']['seeds'], 'evaluation.seeds'),
-            'strategies': [row for row in value['strategies'] if row['id'] in champions] + opponents,
-            'pairs': [[champion, row['id']] for champion in champions for row in opponents]})
-        load_manifest(out / 'pool/evaluation.json')
-    frozen = {'schema_version': 1, 'spec': spec, 'competitions': competitions,
-              'pool': [{'id': row['id'], 'competitions': row['competitions']} for row in entries], 'duels': duels}
-    write_json(out / 'comparison.json', {**frozen, 'sha256': digest(frozen)})
+            evaluation.append((row, info))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # An interrupted preparation leaves nothing behind.
+    with TemporaryDirectory(prefix='.arena-comparison-', dir=out.parent) as temporary:
+        target = Path(temporary) / 'comparison'
+        target.mkdir()
+        _freeze(target, spec, competitions, entries, champions, pool_pairs, duels, duel_pairs, evaluation)
+        target.rename(out)
     return summary(out)
 
 
@@ -192,6 +268,31 @@ def summary(out):
                                               for row in value['competitions']],
             'strategies_in_pool': len(value['pool']), 'fights': fights, 'total_fights': sum(fights.values()),
             'max_chase_conversations': len(value['duels']) * chase['max_conversations'] if chase else 0}
+
+
+def progress(out):
+    """Counters of every stage from saved files, cheap enough to poll while a stage runs."""
+    out, value = _read(out)
+    fights = {}
+    for name, path in _stages(out):
+        manifest, saved = read_json(path), out / 'fights' / name / 'report.json'
+        state = read_json(saved) if saved.is_file() else {}
+        fights[name] = {'total': 2 * len(manifest['pairs']) * len(manifest['seeds']), 'completed': state.get('completed', 0),
+                        'failed': state.get('failed', 0)}
+    done = bool(fights) and all(_complete(out / 'fights' / name) for name in fights)
+    chases = []
+    if done and 'chase' in value['spec']:
+        active = read_json(out / PROGRESS)['active'] if (out / PROGRESS).is_file() else []
+        for duel in _duels(out, value):
+            state = goal.load(out / 'chases' / duel['id']) or {}
+            started = (out / 'chases' / duel['id'] / 'experiment.json').is_file()
+            chases.append({**duel, 'started': started, 'running': duel['id'] in active, 'rounds': state.get('rounds', []),
+                           'conversations': state.get('conversations', 0), 'cost_usd': state.get('cost_usd', '0'),
+                           'status': 'draw' if not duel['winner'] else 'won' if state.get('reached') else 'not won' if state.get('finished') else
+                           'unfinished' if started else 'waiting'})
+    return {'fights': fights, 'fights_complete': done, 'chases': chases,
+            'unfinished': {'fights': sum(row['total'] - row['completed'] for row in fights.values()),
+                           'chases': sum(row['status'] in ('unfinished', 'waiting') for row in chases)}}
 
 
 def fight(out, *, parallel_fights=2, timeout=90):
@@ -299,7 +400,7 @@ def chase(out, *, run=False, parallel=1, allow_updated_runner=False):
     out, value = _read(out)
     if 'chase' not in value['spec']:
         raise ArenaError('This comparison has no chase settings')
-    if not all(_complete(out / 'fights' / name) for name in ('pool', 'duels')):
+    if not all(_complete(out / 'fights' / name) for name, _ in _stages(out) if name != 'evaluation'):
         raise ArenaError('Finish the comparison fights first')
     integer(parallel, 1, 100, 'parallel chases')
     report(out)
@@ -320,22 +421,30 @@ def chase(out, *, run=False, parallel=1, allow_updated_runner=False):
     if run:
         waiting, active = [row for row in prepared if not (goal.load(out / 'chases' / row[0]['id']) or {}).get('finished')], {}
         (out / 'chases').mkdir(exist_ok=True)
+        # Each chase is stopped once, by this process: Ctrl+C in a terminal must not reach it twice.
+        separate = {'start_new_session': True} if os.name == 'posix' else {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
+
+        def progress():
+            write_json(out / PROGRESS, {'active': sorted(active), 'waiting': [row[0]['id'] for row in waiting]})
         try:
             while waiting or active:
                 while waiting and len(active) < parallel:
                     duel, path = waiting.pop(0)
                     directory = out / 'chases' / duel['id']
-                    command = [sys.executable, '-m', 'arena', 'experiment']
+                    command = [sys.executable, '-m', 'arena_web.worker', 'experiment']
                     if (directory / 'experiment.json').is_file():
                         command += ['resume', str(directory), *(['--allow-updated-runner'] if allow_updated_runner else [])]
                     else:
                         command += ['run', str(path), '--out', str(directory)]
                     with (out / 'chases' / (duel['id'] + '.log')).open('a', encoding='utf-8') as log:
-                        active[duel['id']] = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+                        active[duel['id']] = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+                                                              stdin=subprocess.DEVNULL, **separate)
+                    progress()
                     print(f"Chase {duel['id']}: started", flush=True)
                 for name, process in list(active.items()):
                     if process.poll() is not None:
                         del active[name]
+                        progress()
                         state = goal.load(out / 'chases' / name) or {}
                         print(f"Chase {name}: " + (f"won after {state['conversations']} conversations" if state.get('reached') else
                               f"not won after {state['conversations']} conversations" if state.get('finished') else
@@ -344,10 +453,15 @@ def chase(out, *, run=False, parallel=1, allow_updated_runner=False):
         except BaseException:
             # Each competition keeps its own checkpoints and resumes with the same command.
             for process in active.values():
-                process.terminate()
+                try:
+                    process.send_signal(signal.SIGINT if os.name == 'posix' else signal.CTRL_BREAK_EVENT)
+                except OSError:
+                    pass
             for process in active.values():
                 process.wait()
             raise
+        finally:
+            (out / PROGRESS).unlink(missing_ok=True)
         result['unfinished'] = [duel['id'] for duel, _ in prepared if not (goal.load(out / 'chases' / duel['id']) or {}).get('finished')]
     result['report'] = report(out)
     return result
@@ -436,8 +550,8 @@ def _lead(out, value, duels):
     return result
 
 
-def report(out):
-    """Rebuild results.json, elo.json/.csv and report.md from finished stages."""
+def evaluate(out):
+    """Results of every finished stage, without writing anything."""
     out, value = _read(out)
     names, competitions = list(value['spec']['groups']), value['competitions']
     results = {'name': value['spec']['name'], 'groups': names, 'paired': value['spec']['paired'],
@@ -451,10 +565,9 @@ def report(out):
             own = [score for (a, _), score in cells.items() if a == row['champion']]
             scores[number] = sum(own) / len(own)
         results['measures']['evaluation_score'] = _groups(value, scores)
-    if _complete(out / 'fights/pool'):
-        directory, path = out / 'fights/pool', out / 'elo.json'
-        rows = read_json(path) if path.is_file() else elo.report(directory, out)
-        ratings = {row['id']: row for row in rows}
+    if _complete(out / 'fights/pool') and (out / 'elo.json').is_file():
+        directory = out / 'fights/pool'
+        ratings = {row['id']: row for row in read_json(out / 'elo.json')}
         results['unbeaten'] = [row['id'] for row in competitions if ratings[row['champion']]['score'] in (0, 1)]
         cells, origin = _cells(directory), {row['id']: {competitions[number]['group'] for number in row['competitions']} for row in value['pool']}
         balanced = {}
@@ -477,6 +590,16 @@ def report(out):
         results['lead'] = _lead(out, value, duels)
     results['champions'] = [{key: row.get(key) for key in ('id', 'group', 'block', 'champion', 'round', 'selection_score', 'tied', 'conversations', 'cost_usd', 'elo')}
                             for row in competitions]
+    return results
+
+
+def report(out):
+    """Rebuild results.json, elo.json/.csv and report.md from finished stages."""
+    out = Path(out).resolve()
+    _read(out)
+    if _complete(out / 'fights/pool') and not (out / 'elo.json').is_file():
+        elo.report(out / 'fights/pool', out)
+    results = evaluate(out)
     write_json(out / 'results.json', results)
     (out / 'report.md').write_text(_markdown(results), encoding='utf-8')
     if results.get('lead'):
@@ -529,7 +652,7 @@ def _markdown(results):
             lines += ['', f"Mean lead of {first}: {lead['mean_lead']:+.1f} conversations{interval}, or {'-' if lead['mean_lead_usd'] < 0 else '+'}${abs(lead['mean_lead_usd']):.4f}. "
                       f'A positive lead means that {second} had to catch up.']
             if lead['counted_at_maximum']:
-                lines += ['', f"{lead['counted_at_maximum']} chases never succeeded and count as {lead['max_conversations']} conversations, so the real gap is larger."]
+                lines += ['', f"{lead['counted_at_maximum']} chases never succeeded and count as {lead['max_conversations']} conversations, although more would have been needed."]
         else:
             lines += ['', 'Some chases are not finished, so the mean lead is not shown.']
     return '\n'.join(lines) + '\n'
